@@ -4,10 +4,14 @@ using IF.Lastfm.Core.Scrobblers;
 using MetaBrainz.ListenBrainz;
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.IO;
 using System.Net.Http;
 using System.Net.Http.Json;
 using System.Linq;
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json;
 using System.Text.RegularExpressions;
 using System.Threading.Tasks;
 using System.Windows.Media.Imaging;
@@ -20,6 +24,7 @@ namespace AMWin_RichPresence {
         public string apiSecret;
         public string username;
         public string password;
+        public string sessionKey;
     }
 
     public struct ListenBrainzCredentials : IScrobblerCredentials {
@@ -177,13 +182,21 @@ namespace AMWin_RichPresence {
 
         public async override Task<bool> init(LastFmCredentials credentials) {
             if (string.IsNullOrEmpty(credentials.apiKey)
-                || string.IsNullOrEmpty(credentials.apiSecret)
-                || string.IsNullOrEmpty(credentials.username)) {
+                || string.IsNullOrEmpty(credentials.apiSecret)) {
                 return false;
             }
-            // Use the four pieces of information (API Key, API Secret, Username, Password) to log into Last.FM for Scrobbling
-            lastfmAuth = new LastAuth(credentials.apiKey, credentials.apiSecret);
-            await lastfmAuth.GetSessionTokenAsync(credentials.username, credentials.password);
+            lastfmAuth = new LastAuth(credentials.apiKey, credentials.apiSecret, Constants.HttpClient);
+
+            if (!string.IsNullOrWhiteSpace(credentials.sessionKey)) {
+                lastfmAuth.LoadSession(new LastUserSession {
+                    Username = credentials.username,
+                    Token = credentials.sessionKey
+                });
+            } else if (!string.IsNullOrWhiteSpace(credentials.username)
+                && !string.IsNullOrWhiteSpace(credentials.password)) {
+                // Keep existing username/password installations working until they connect through the browser.
+                await lastfmAuth.GetSessionTokenAsync(credentials.username, credentials.password);
+            }
 
             lastFmScrobbler = new MemoryScrobbler(lastfmAuth, Constants.HttpClient);
             trackApi = new TrackApi(lastfmAuth, Constants.HttpClient);
@@ -203,6 +216,90 @@ namespace AMWin_RichPresence {
             lastFmScrobbler = null;
             trackApi = null;
             return await init(credentials);
+        }
+
+        public async Task<(string Username, string SessionKey)> AuthorizeAsync(string apiKey, string apiSecret) {
+            if (string.IsNullOrWhiteSpace(apiKey) || string.IsNullOrWhiteSpace(apiSecret)) {
+                throw new InvalidOperationException("Last.fm API credentials are missing.");
+            }
+
+            var tokenParameters = new Dictionary<string, string> {
+                ["api_key"] = apiKey,
+                ["method"] = "auth.getToken"
+            };
+            var tokenResponse = await SendAuthenticationRequestAsync(tokenParameters, apiSecret);
+            var token = tokenResponse.GetProperty("token").GetString();
+            if (string.IsNullOrWhiteSpace(token)) {
+                throw new InvalidOperationException("Last.fm did not return an authorization token.");
+            }
+
+            var authorizationUrl = new Uri(
+                $"https://www.last.fm/api/auth/?api_key={Uri.EscapeDataString(apiKey)}&token={Uri.EscapeDataString(token)}");
+            Process.Start(new ProcessStartInfo {
+                FileName = authorizationUrl.ToString(),
+                UseShellExecute = true
+            });
+            logger?.Log("[Last.FM scrobbler] Opened browser authorization");
+
+            var sessionParameters = new Dictionary<string, string> {
+                ["api_key"] = apiKey,
+                ["method"] = "auth.getSession",
+                ["token"] = token
+            };
+
+            for (var attempt = 0; attempt < 60; attempt++) {
+                await Task.Delay(TimeSpan.FromSeconds(3));
+                try {
+                    var sessionResponse = await SendAuthenticationRequestAsync(sessionParameters, apiSecret);
+                    var session = sessionResponse.GetProperty("session");
+                    var username = session.GetProperty("name").GetString();
+                    var sessionKey = session.GetProperty("key").GetString();
+
+                    if (string.IsNullOrWhiteSpace(username) || string.IsNullOrWhiteSpace(sessionKey)) {
+                        throw new InvalidOperationException("Last.fm returned an incomplete session.");
+                    }
+
+                    logger?.Log($"[Last.FM scrobbler] Browser authorization succeeded for {username}");
+                    return (username, sessionKey);
+                } catch (LastFmAuthorizationException ex) when (ex.ErrorCode == 14) {
+                    // Last.fm returns error 14 while the user has not yet approved the browser request.
+                }
+            }
+
+            throw new TimeoutException("Last.fm authorization timed out. Approve access in the browser and try again.");
+        }
+
+        private static async Task<JsonElement> SendAuthenticationRequestAsync(
+            Dictionary<string, string> parameters,
+            string apiSecret) {
+            var signatureInput = string.Concat(
+                parameters.OrderBy(parameter => parameter.Key, StringComparer.Ordinal)
+                    .Select(parameter => parameter.Key + parameter.Value)) + apiSecret;
+            var signature = Convert.ToHexString(MD5.HashData(Encoding.UTF8.GetBytes(signatureInput)))
+                .ToLowerInvariant();
+            var queryParameters = parameters
+                .Select(parameter => $"{Uri.EscapeDataString(parameter.Key)}={Uri.EscapeDataString(parameter.Value)}")
+                .Append($"api_sig={signature}")
+                .Append("format=json");
+            var url = $"https://ws.audioscrobbler.com/2.0/?{string.Join("&", queryParameters)}";
+
+            using var response = await Constants.HttpClient.GetAsync(url);
+            response.EnsureSuccessStatusCode();
+            using var json = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+            var root = json.RootElement;
+            if (root.TryGetProperty("error", out var error)) {
+                var errorCode = error.GetInt32();
+                var message = root.TryGetProperty("message", out var errorMessage)
+                    ? errorMessage.GetString()
+                    : null;
+                throw new LastFmAuthorizationException(errorCode, message ?? "Last.fm authorization failed.");
+            }
+
+            return root.Clone();
+        }
+
+        private sealed class LastFmAuthorizationException(int errorCode, string message) : Exception(message) {
+            public int ErrorCode { get; } = errorCode;
         }
 
         protected async override Task ScrobbleSong(string artist, string album, string song, int durationSeconds, int positionSeconds) {

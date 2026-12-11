@@ -679,6 +679,51 @@ namespace AMWin_RichPresence.Properties {
                 return ResourceManager.GetString("Settings_Scrobbling_LastFM_ApiSecret", resourceCulture);
             }
         }
+
+        /// <summary>
+        ///   Looks up a localized string similar to Connect Last.fm.
+        /// </summary>
+        public static string Settings_Scrobbling_LastFM_Connect {
+            get {
+                return ResourceManager.GetString("Settings_Scrobbling_LastFM_Connect", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        ///   Looks up a localized string similar to Connect securely by signing in to Last.fm in your browser and approving access. Leave the API key and secret blank to use the app defaults.
+        /// </summary>
+        public static string Settings_Scrobbling_LastFM_ConnectDescription {
+            get {
+                return ResourceManager.GetString("Settings_Scrobbling_LastFM_ConnectDescription", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        ///   Looks up a localized string similar to Not connected.
+        /// </summary>
+        public static string Settings_Scrobbling_LastFM_NotConnected {
+            get {
+                return ResourceManager.GetString("Settings_Scrobbling_LastFM_NotConnected", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        ///   Looks up a localized string similar to Connected as {0}.
+        /// </summary>
+        public static string Settings_Scrobbling_LastFM_ConnectedAs {
+            get {
+                return ResourceManager.GetString("Settings_Scrobbling_LastFM_ConnectedAs", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        ///   Looks up a localized string similar to Waiting for browser authorization....
+        /// </summary>
+        public static string Settings_Scrobbling_LastFM_Waiting {
+            get {
+                return ResourceManager.GetString("Settings_Scrobbling_LastFM_Waiting", resourceCulture);
+            }
+        }
         
         /// <summary>
         ///   Looks up a localized string similar to Enable Last.FM scrobbling.

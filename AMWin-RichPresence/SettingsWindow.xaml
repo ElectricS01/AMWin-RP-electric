@@ -341,27 +341,17 @@
                                             IsEnabled="{Binding IsChecked, ElementName=CheckBox_LastfmEnable}" 
                                             Text="{Binding Source={x:Static properties:Settings.Default}, Path=LastfmSecret, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"/>
 
-                                        <TextBlock 
-                                            VerticalAlignment="Center" 
-                                            Text="{x:Static properties:Localisation.Settings_Scrobbling_LastFM_Username}"/>
-                                        <TextBox 
-                                            x:Name="LastfmUsername" Margin="0 7 0 10" TextWrapping="Wrap"
-                                            IsEnabled="{Binding IsChecked, ElementName=CheckBox_LastfmEnable}" 
-                                            Text="{Binding Source={x:Static properties:Settings.Default}, Path=LastfmUsername, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"/>
-
                                         <TextBlock
-                                            VerticalAlignment="Center"
-                                            Text="{x:Static properties:Localisation.Settings_Scrobbling_LastFM_Password}"/>
-                                        <PasswordBox 
-                                            x:Name="LastfmPassword"  Margin="0 7 0 10" VerticalAlignment="Center"
-                                            PasswordChar="●"
-                                            IsEnabled="{Binding IsChecked, ElementName=CheckBox_LastfmEnable}"/>
-
-                                        <Button 
-                                            x:Name="SaveLastFMCreds" Margin="0 7 0 0" VerticalAlignment="Center" HorizontalAlignment="Right" 
+                                            Margin="0 0 0 8" FontSize="12" TextWrapping="Wrap"
+                                            Text="{x:Static properties:Localisation.Settings_Scrobbling_LastFM_ConnectDescription}"/>
+                                        <TextBlock
+                                            x:Name="LastfmConnectedUser" Margin="0 0 0 8" FontWeight="SemiBold"
+                                            Text="{x:Static properties:Localisation.Settings_Scrobbling_LastFM_NotConnected}"/>
+                                        <Button
+                                            x:Name="ConnectLastFMCreds" Margin="0 7 0 0" VerticalAlignment="Center" HorizontalAlignment="Right"
                                             IsEnabled="{Binding IsChecked, ElementName=CheckBox_LastfmEnable}"
-                                            Content="{x:Static properties:Localisation.Settings_Scrobbling_LastFM_SaveCredentials}" 
-                                            Click="SaveLastFMCreds_Click" />
+                                            Content="{x:Static properties:Localisation.Settings_Scrobbling_LastFM_Connect}"
+                                            Click="ConnectLastFMCreds_Click"/>
                                     </StackPanel>
                                 </ui:Card>
 

@@ -33,7 +33,10 @@ namespace AMWin_RichPresence {
         public static string DiscordAppleMusicImageKey      = "applemusic1024x";
         public static string DiscordAppleMusicPlayImageKey  = "applemusicplay1024x";
         public static string DiscordAppleMusicPauseImageKey = "applemusicpause1024x";
+        public static string LastFMApiKey                     = "4896424b41e8f0868c2f7745370f3d71";
+        public static string LastFMApiSecret                  = "3e9e6887b8b757d65ed37213c37660df";
         public static string LastFMCredentialTargetName     = "Last FM Password";
+        public static string LastFMSessionTargetName        = "Last FM Session";
         public static string WebsiteCredentialTargetName    = "ElectricS01 Website Session Token";
         public static int    LastFMTimeBeforeScrobbling     = 20; // seconds
         public static string GithubReleasesApiUrl           = "https://api.github.com/repos/PKBeam/AMWin-RP/releases/latest";

@@ -40,8 +40,12 @@ namespace AMWin_RichPresence {
 
             Image_GitHub.Source = new BitmapImage(new Uri(imagePath, UriKind.Relative));
             AppleMusicRegion.Text = Properties.Settings.Default.AppleMusicRegion.ToUpper();
-            LastfmPassword.Password = GetLastFMPassword();
             WebsiteSessionToken.Password = GetWebsiteSessionToken();
+            LastfmConnectedUser.Text = string.IsNullOrWhiteSpace(GetLastFMSessionKey())
+                ? Localisation.Settings_Scrobbling_LastFM_NotConnected
+                : string.Format(
+                    Localisation.Settings_Scrobbling_LastFM_ConnectedAs,
+                    Properties.Settings.Default.LastfmUsername);
         }
 
         private void SettingsWindow_PreviewKeyDown(object sender, KeyEventArgs e) {
@@ -354,45 +358,49 @@ namespace AMWin_RichPresence {
             }
         }
 
-        private async void SaveLastFMCreds_Click(object sender, RoutedEventArgs e) {
-            // Store the actual password to the Credential Manager.  Not as good as true Last.FM tokenized authentication,
-            //       but better than storing plain-text password in config file
-            //       https://stackoverflow.com/questions/32548714/how-to-store-and-retrieve-credentials-on-windows-using-c-sharp
+        private async void ConnectLastFMCreds_Click(object sender, RoutedEventArgs e) {
+            ConnectLastFMCreds.IsEnabled = false;
             try {
+                SaveSettings();
+                LastfmConnectedUser.Text = Localisation.Settings_Scrobbling_LastFM_Waiting;
+                var session = await ((App)Application.Current).AuthorizeLastFmAsync();
                 CredentialManager.WriteCredential(
-                    applicationName: Constants.LastFMCredentialTargetName,
-                    userName: "",
-                    secret: LastfmPassword.Password,
+                    applicationName: Constants.LastFMSessionTargetName,
+                    userName: session.Username,
+                    secret: session.SessionKey,
                     persistence: CredentialPersistence.LocalMachine);
+                Properties.Settings.Default.LastfmUsername = session.Username;
+                SaveSettings();
+
+                if (!await ((App)Application.Current).UpdateLastfmCreds()) {
+                    throw new InvalidOperationException(Localisation.Message_LastFM_Authentication_Fail);
+                }
+
+                LastfmConnectedUser.Text = string.Format(
+                    Localisation.Settings_Scrobbling_LastFM_ConnectedAs,
+                    session.Username);
+                await new MessageBox {
+                    Title = Localisation.Message_LastFM_Authentication_Title,
+                    Content = Localisation.Message_LastFM_Authentication_Success,
+                    IsPrimaryButtonEnabled = false,
+                    IsSecondaryButtonEnabled = false,
+                    Owner = this,
+                    WindowStartupLocation = WindowStartupLocation.CenterOwner,
+                }.ShowDialogAsync();
             } catch (Exception ex) {
                 Trace.WriteLine(ex.Message);
                 Trace.WriteLine(ex.StackTrace);
-
-            }
-            SaveSettings(); // The other three values are just stored in Settings
-
-            if (Properties.Settings.Default.LastfmEnable) {
-                // Signals the LastFM Scrobbler to re-init with new credentials
-                var result = await ((App)Application.Current).UpdateLastfmCreds();
-                if (result) {
-                    await new MessageBox {
-                        Title = Localisation.Message_LastFM_Authentication_Title,
-                        Content = Localisation.Message_LastFM_Authentication_Success,
-                        IsPrimaryButtonEnabled = false,
-                        IsSecondaryButtonEnabled = false,
-                        Owner = this,
-                        WindowStartupLocation = WindowStartupLocation.CenterOwner,
-                    }.ShowDialogAsync();
-                } else {
-                    await new MessageBox {
-                        Title = Localisation.Message_LastFM_Authentication_Title,
-                        Content = Localisation.Message_LastFM_Authentication_Fail,
-                        IsPrimaryButtonEnabled = false,
-                        IsSecondaryButtonEnabled = false,
-                        Owner = this,
-                        WindowStartupLocation = WindowStartupLocation.CenterOwner,
-                    }.ShowDialogAsync();
-                }
+                LastfmConnectedUser.Text = Localisation.Settings_Scrobbling_LastFM_NotConnected;
+                await new MessageBox {
+                    Title = Localisation.Message_LastFM_Authentication_Title,
+                    Content = $"{Localisation.Message_LastFM_Authentication_Fail}{Environment.NewLine}{ex.Message}",
+                    IsPrimaryButtonEnabled = false,
+                    IsSecondaryButtonEnabled = false,
+                    Owner = this,
+                    WindowStartupLocation = WindowStartupLocation.CenterOwner,
+                }.ShowDialogAsync();
+            } finally {
+                ConnectLastFMCreds.IsEnabled = CheckBox_LastfmEnable.IsChecked == true;
             }
         }
 
@@ -461,6 +469,11 @@ namespace AMWin_RichPresence {
         public static string GetLastFMPassword() {
             // Read the stored password from Windows Credential Manager and use it to log into Last.FM
             var cred = CredentialManager.ReadCredential(applicationName: Constants.LastFMCredentialTargetName);
+            return cred?.Password ?? String.Empty;
+        }
+
+        public static string GetLastFMSessionKey() {
+            var cred = CredentialManager.ReadCredential(applicationName: Constants.LastFMSessionTargetName);
             return cred?.Password ?? String.Empty;
         }
 

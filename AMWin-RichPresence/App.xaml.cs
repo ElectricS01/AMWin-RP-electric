@@ -67,10 +67,15 @@ namespace AMWin_RichPresence {
         public LastFmCredentials lastFmCredentials {
             get {
                 var creds = new LastFmCredentials();
-                creds.apiKey = AMWin_RichPresence.Properties.Settings.Default.LastfmAPIKey;
-                creds.apiSecret = AMWin_RichPresence.Properties.Settings.Default.LastfmSecret;
+                creds.apiKey = string.IsNullOrWhiteSpace(AMWin_RichPresence.Properties.Settings.Default.LastfmAPIKey)
+                    ? Constants.LastFMApiKey
+                    : AMWin_RichPresence.Properties.Settings.Default.LastfmAPIKey;
+                creds.apiSecret = string.IsNullOrWhiteSpace(AMWin_RichPresence.Properties.Settings.Default.LastfmSecret)
+                    ? Constants.LastFMApiSecret
+                    : AMWin_RichPresence.Properties.Settings.Default.LastfmSecret;
                 creds.username = AMWin_RichPresence.Properties.Settings.Default.LastfmUsername;
                 creds.password = SettingsWindow.GetLastFMPassword();
+                creds.sessionKey = SettingsWindow.GetLastFMSessionKey();
                 return creds;
             }
         }
@@ -218,6 +223,10 @@ namespace AMWin_RichPresence {
 
         internal async Task<bool> UpdateLastfmCreds() {
             return await lastFmScrobblerClient.UpdateCredsAsync(lastFmCredentials);
+        }
+
+        internal Task<(string Username, string SessionKey)> AuthorizeLastFmAsync() {
+            return lastFmScrobblerClient.AuthorizeAsync(lastFmCredentials.apiKey, lastFmCredentials.apiSecret);
         }
 
         internal async Task<bool> UpdateListenBrainzCreds() {
