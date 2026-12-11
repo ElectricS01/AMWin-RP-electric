@@ -3,9 +3,14 @@ using IF.Lastfm.Core.Objects;
 using IF.Lastfm.Core.Scrobblers;
 using MetaBrainz.ListenBrainz;
 using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Net.Http;
+using System.Net.Http.Json;
 using System.Linq;
 using System.Text.RegularExpressions;
 using System.Threading.Tasks;
+using System.Windows.Media.Imaging;
 
 namespace AMWin_RichPresence {
     internal interface IScrobblerCredentials { }
@@ -19,6 +24,11 @@ namespace AMWin_RichPresence {
 
     public struct ListenBrainzCredentials : IScrobblerCredentials {
         public string userToken;
+    }
+
+    public struct WebsiteCredentials : IScrobblerCredentials {
+        public string apiUrl;
+        public string sessionToken;
     }
 
     internal class AlbumCleaner {
@@ -88,6 +98,8 @@ namespace AMWin_RichPresence {
 
         protected abstract Task ScrobbleSong(string artist, string album, string song);
 
+        protected virtual void UpdateArtwork(AppleMusicInfo info) { }
+
         public async void Scrobbleit(AppleMusicInfo info) {
             // This gets called every five seconds (Constants.RefreshPeriod) when a song is playing. There are some rules before we want to scrobble.
             // First, when the song changes, start start "our" timer over at 0.  Every time this gets called, increment by five seconds (RefreshPeriod).
@@ -98,6 +110,7 @@ namespace AMWin_RichPresence {
             //    until an official Scrobbler is released.
 
             try {
+                UpdateArtwork(info);
                 var thisSongID = info.SongArtist + info.SongName + info.SongAlbum;
                 var webScraper = new AppleMusicWebScraper(info.SongName, info.SongAlbum, info.SongArtist, region);
                 var artist = Properties.Settings.Default.LastfmScrobblePrimaryArtist ? (await webScraper.GetArtistList()).FirstOrDefault(info.SongArtist) : info.SongArtist;
@@ -250,6 +263,281 @@ namespace AMWin_RichPresence {
 
             await listenBrainzClient.SetNowPlayingAsync(song, artist, album);
             return true;
+        }
+    }
+
+    internal class AppleMusicWebsiteScrobbler : AppleMusicScrobbler<WebsiteCredentials> {
+        private Uri? apiRoot;
+        private string? sessionToken;
+        private string? lastWebsiteSongId;
+        private string? lastWebsiteEvent;
+        private bool playbackEventInProgress;
+        private string? lastSubmittedArtist;
+        private string? lastSubmittedAlbum;
+        private string? lastSubmittedTrack;
+        private string? lastSubmittedArtworkBase64;
+        private string? currentArtworkUrl;
+        private string? currentArtworkBase64;
+        private bool artworkLoaded;
+
+        public AppleMusicWebsiteScrobbler(string region, Logger? logger = null) : base("Website", region, logger) { }
+
+        public async override Task<bool> init(WebsiteCredentials credentials) {
+            apiRoot = null;
+            sessionToken = null;
+
+            var apiUrl = credentials.apiUrl?.Trim();
+            var token = credentials.sessionToken?.Trim();
+            if (string.IsNullOrEmpty(apiUrl) || string.IsNullOrEmpty(token)) {
+                logger?.Log("[Website scrobbler] API URL or session token is missing");
+                return false;
+            }
+
+            if (!Uri.TryCreate(apiUrl, UriKind.Absolute, out var parsedUrl)
+                || (parsedUrl.Scheme != Uri.UriSchemeHttps
+                    && !(parsedUrl.Scheme == Uri.UriSchemeHttp && parsedUrl.IsLoopback))
+                || parsedUrl.AbsolutePath != "/"
+                || !string.IsNullOrEmpty(parsedUrl.Query)
+                || !string.IsNullOrEmpty(parsedUrl.Fragment)
+                || !string.IsNullOrEmpty(parsedUrl.UserInfo)) {
+                logger?.Log("[Website scrobbler] API URL must be an HTTPS origin (HTTP is allowed for localhost)");
+                return false;
+            }
+
+            apiRoot = new Uri(parsedUrl.GetLeftPart(UriPartial.Authority) + "/");
+            sessionToken = token;
+
+            try {
+                using var request = CreateRequest(HttpMethod.Get, "api/user");
+                using var response = await Constants.HttpClient.SendAsync(request);
+                if (!response.IsSuccessStatusCode) {
+                    logger?.Log($"[Website scrobbler] Authentication failed with HTTP {(int)response.StatusCode}");
+                    if (response.StatusCode == System.Net.HttpStatusCode.Unauthorized
+                        || response.StatusCode == System.Net.HttpStatusCode.Forbidden) {
+                        apiRoot = null;
+                        sessionToken = null;
+                    }
+                    return false;
+                }
+
+                logger?.Log("[Website scrobbler] Authentication succeeded");
+                return true;
+            } catch (HttpRequestException ex) {
+                logger?.Log($"[Website scrobbler] Authentication request failed: {ex.Message}");
+                return false;
+            } catch (TaskCanceledException ex) {
+                logger?.Log($"[Website scrobbler] Authentication request timed out: {ex.Message}");
+                return false;
+            }
+        }
+
+        public async override Task<bool> UpdateCredsAsync(WebsiteCredentials credentials) {
+            logger?.Log("[Website scrobbler] Updating credentials");
+            lastWebsiteEvent = null;
+            lastWebsiteSongId = null;
+            nowPlayingSent = false;
+            return await init(credentials);
+        }
+
+        protected override void UpdateArtwork(AppleMusicInfo info) {
+            if (currentArtworkUrl == info.CoverArtUrl) {
+                return;
+            }
+
+            currentArtworkUrl = info.CoverArtUrl;
+            currentArtworkBase64 = null;
+            artworkLoaded = false;
+        }
+
+        protected async override Task ScrobbleSong(string artist, string album, string song) {
+            if (apiRoot == null || string.IsNullOrEmpty(sessionToken)) {
+                return;
+            }
+
+            await SendEventAsync("scrobble", artist, album, song, await GetArtworkBase64Async());
+            lastWebsiteEvent = "scrobble";
+        }
+
+        protected async override Task<bool> UpdateNowPlaying(string artist, string album, string song) {
+            if (apiRoot == null || string.IsNullOrEmpty(sessionToken)) {
+                return false;
+            }
+
+            await SendEventAsync("now_playing", artist, album, song, await GetArtworkBase64Async());
+            lastWebsiteEvent = "now_playing";
+            lastWebsiteSongId = lastSongID;
+            return true;
+        }
+
+        public async Task SetPausedAsync(AppleMusicInfo info) {
+            if (apiRoot == null || string.IsNullOrEmpty(sessionToken)) {
+                return;
+            }
+
+            UpdateArtwork(info);
+            var songId = info.SongArtist + info.SongName + info.SongAlbum;
+            if (playbackEventInProgress || (lastWebsiteEvent == "paused" && lastWebsiteSongId == songId)) {
+                return;
+            }
+
+            if (songId != lastSongID) {
+                lastSongID = songId;
+                elapsedSeconds = 0;
+                hasScrobbled = false;
+            }
+
+            playbackEventInProgress = true;
+            try {
+                await SendEventAsync("paused", info.SongArtist, info.SongAlbum, info.SongName, await GetArtworkBase64Async());
+                lastWebsiteEvent = "paused";
+                lastWebsiteSongId = songId;
+                nowPlayingSent = false;
+            } catch (HttpRequestException ex) {
+                logger?.Log($"[Website scrobbler] Failed to update paused track: {ex.Message}");
+            } catch (TaskCanceledException ex) {
+                logger?.Log($"[Website scrobbler] Paused-track request timed out: {ex.Message}");
+            } finally {
+                playbackEventInProgress = false;
+            }
+        }
+
+        public async Task StopAsync() {
+            if (apiRoot == null || string.IsNullOrEmpty(sessionToken)) {
+                return;
+            }
+
+            if (playbackEventInProgress || lastWebsiteEvent == null || lastWebsiteEvent == "stopped") {
+                return;
+            }
+
+            playbackEventInProgress = true;
+            try {
+                await SendEventAsync(
+                    "stopped",
+                    lastSubmittedArtist ?? "",
+                    lastSubmittedAlbum ?? "",
+                    lastSubmittedTrack ?? "",
+                    lastSubmittedArtworkBase64);
+                lastWebsiteEvent = "stopped";
+                lastWebsiteSongId = null;
+                lastSubmittedArtist = null;
+                lastSubmittedAlbum = null;
+                lastSubmittedTrack = null;
+                lastSubmittedArtworkBase64 = null;
+                lastSongID = null;
+                elapsedSeconds = 0;
+                hasScrobbled = false;
+                nowPlayingSent = false;
+                currentArtworkUrl = null;
+                currentArtworkBase64 = null;
+                artworkLoaded = false;
+            } catch (HttpRequestException ex) {
+                logger?.Log($"[Website scrobbler] Failed to clear now playing: {ex.Message}");
+            } catch (TaskCanceledException ex) {
+                logger?.Log($"[Website scrobbler] Stop request timed out: {ex.Message}");
+            } finally {
+                playbackEventInProgress = false;
+            }
+        }
+
+        private HttpRequestMessage CreateRequest(HttpMethod method, string path) {
+            var request = new HttpRequestMessage(method, new Uri(apiRoot!, path));
+            request.Headers.TryAddWithoutValidation("Authorization", sessionToken);
+            return request;
+        }
+
+        private async Task SendEventAsync(string eventName, string artist, string album, string song, string? artworkBase64 = null) {
+            if (apiRoot == null || string.IsNullOrEmpty(sessionToken)) {
+                throw new InvalidOperationException("Website scrobbler is not authenticated");
+            }
+
+            var payload = new Dictionary<string, string> {
+                ["event"] = eventName
+            };
+            if (eventName != "stopped" || !string.IsNullOrEmpty(song)) {
+                payload["album"] = album;
+                payload["artist"] = artist;
+                payload["track"] = song;
+                if (!string.IsNullOrEmpty(artworkBase64)) {
+                    payload["artwork_mime_type"] = "image/jpeg";
+                    payload["artwork_base64"] = artworkBase64;
+                }
+            }
+
+            using var request = CreateRequest(HttpMethod.Post, "api/scrobble");
+            request.Content = JsonContent.Create(payload);
+            using var response = await Constants.HttpClient.SendAsync(request);
+            if (!response.IsSuccessStatusCode) {
+                var responseBody = (await response.Content.ReadAsStringAsync())
+                    .Replace("\r", " ")
+                    .Replace("\n", " ");
+                if (responseBody.Length > 500) {
+                    responseBody = responseBody[..500];
+                }
+
+                throw new HttpRequestException(
+                    $"Website API rejected {eventName} (track field included: {payload.ContainsKey("track")}, track length: {song.Length}) with {(int)response.StatusCode} {response.ReasonPhrase}: {responseBody}",
+                    null,
+                    response.StatusCode);
+            }
+
+            if (eventName != "stopped") {
+                lastSubmittedArtist = artist;
+                lastSubmittedAlbum = album;
+                lastSubmittedTrack = song;
+                lastSubmittedArtworkBase64 = artworkBase64;
+            }
+        }
+
+        private async Task<string?> GetArtworkBase64Async() {
+            if (artworkLoaded) {
+                return currentArtworkBase64;
+            }
+
+            if (string.IsNullOrWhiteSpace(currentArtworkUrl)) {
+                artworkLoaded = true;
+                return null;
+            }
+
+            artworkLoaded = true;
+            try {
+                var imageBytes = await Constants.HttpClient.GetByteArrayAsync(currentArtworkUrl);
+                currentArtworkBase64 = EncodeArtwork(imageBytes);
+                return currentArtworkBase64;
+            } catch (Exception ex) when (
+                ex is HttpRequestException
+                or TaskCanceledException
+                or InvalidDataException
+                or FormatException
+                or NotSupportedException) {
+                logger?.Log($"[Website scrobbler] Could not load cover art: {ex.Message}");
+                return null;
+            }
+        }
+
+        private static string EncodeArtwork(byte[] imageBytes) {
+            foreach (var width in new[] { 96, 64, 32 }) {
+                using var source = new MemoryStream(imageBytes);
+                var bitmap = new BitmapImage();
+                bitmap.BeginInit();
+                bitmap.CacheOption = BitmapCacheOption.OnLoad;
+                bitmap.DecodePixelWidth = width;
+                bitmap.StreamSource = source;
+                bitmap.EndInit();
+                bitmap.Freeze();
+
+                var encoder = new JpegBitmapEncoder { QualityLevel = 75 };
+                encoder.Frames.Add(BitmapFrame.Create(bitmap));
+                using var compressedImage = new MemoryStream();
+                encoder.Save(compressedImage);
+
+                var artworkBase64 = Convert.ToBase64String(compressedImage.ToArray());
+                if (artworkBase64.Length <= 20000) {
+                    return artworkBase64;
+                }
+            }
+
+            throw new InvalidDataException("Resized artwork exceeds the website API limit");
         }
     }
 }

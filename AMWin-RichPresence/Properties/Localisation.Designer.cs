@@ -220,6 +220,33 @@ namespace AMWin_RichPresence.Properties {
                 return ResourceManager.GetString("Message_ListenBrainz_Authentication_Title", resourceCulture);
             }
         }
+
+        /// <summary>
+        ///   Looks up a localized string similar to Website Authentication.
+        /// </summary>
+        public static string Message_Website_Authentication_Title {
+            get {
+                return ResourceManager.GetString("Message_Website_Authentication_Title", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        ///   Looks up a localized string similar to The website credentials could not be authenticated. Check the API URL and session token.
+        /// </summary>
+        public static string Message_Website_Authentication_Fail {
+            get {
+                return ResourceManager.GetString("Message_Website_Authentication_Fail", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        ///   Looks up a localized string similar to The website credentials were successfully authenticated.
+        /// </summary>
+        public static string Message_Website_Authentication_Success {
+            get {
+                return ResourceManager.GetString("Message_Website_Authentication_Success", resourceCulture);
+            }
+        }
         
         /// <summary>
         ///   Looks up a localized string similar to No.
@@ -713,6 +740,42 @@ namespace AMWin_RichPresence.Properties {
         public static string Settings_Scrobbling_ListenBrainz_SectionTitle {
             get {
                 return ResourceManager.GetString("Settings_Scrobbling_ListenBrainz_SectionTitle", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        ///   Looks up a localized string similar to Personal website.
+        /// </summary>
+        public static string Settings_Scrobbling_Website_SectionTitle {
+            get {
+                return ResourceManager.GetString("Settings_Scrobbling_Website_SectionTitle", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        ///   Looks up a localized string similar to Website API origin (HTTPS URL).
+        /// </summary>
+        public static string Settings_Scrobbling_Website_ApiUrl {
+            get {
+                return ResourceManager.GetString("Settings_Scrobbling_Website_ApiUrl", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        ///   Looks up a localized string similar to Enter your website API origin and the session token returned when you log in. The token is stored in Windows Credential Manager.
+        /// </summary>
+        public static string Settings_Scrobbling_Website_TokenHelp {
+            get {
+                return ResourceManager.GetString("Settings_Scrobbling_Website_TokenHelp", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        ///   Looks up a localized string similar to Website session token.
+        /// </summary>
+        public static string Settings_Scrobbling_Website_SessionToken {
+            get {
+                return ResourceManager.GetString("Settings_Scrobbling_Website_SessionToken", resourceCulture);
             }
         }
         

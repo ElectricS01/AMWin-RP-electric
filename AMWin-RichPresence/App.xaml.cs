@@ -24,6 +24,7 @@ namespace AMWin_RichPresence {
         private AppleMusicDiscordClient discordClient;
         private AppleMusicLastFmScrobbler lastFmScrobblerClient;
         private AppleMusicListenBrainzScrobbler listenBrainzScrobblerClient;
+        private AppleMusicWebsiteScrobbler websiteScrobblerClient;
         private Logger? logger;
 
         internal static string NormalizeLanguageCode(string? languageCode) {
@@ -82,6 +83,15 @@ namespace AMWin_RichPresence {
             }
         }
 
+        public WebsiteCredentials websiteCredentials {
+            get {
+                var creds = new WebsiteCredentials();
+                creds.apiUrl = AMWin_RichPresence.Properties.Settings.Default.WebsiteApiUrl;
+                creds.sessionToken = SettingsWindow.GetWebsiteSessionToken();
+                return creds;
+            }
+        }
+
         public App() {
             ApplyLanguagePreference();
 
@@ -132,8 +142,24 @@ namespace AMWin_RichPresence {
             listenBrainzScrobblerClient = new AppleMusicListenBrainzScrobbler(region: amRegion, logger: logger);
             _ = listenBrainzScrobblerClient.init(listenBrainzCredentials);
 
+            // start personal website scrobbler
+            websiteScrobblerClient = new AppleMusicWebsiteScrobbler(region: amRegion, logger: logger);
+            if (AMWin_RichPresence.Properties.Settings.Default.WebsiteScrobbleEnable) {
+                _ = websiteScrobblerClient.init(websiteCredentials);
+            }
+
             // start Apple Music scraper
             amScraper = new(lastFMApiKey, Constants.RefreshPeriod, classicalComposerAsArtist, AMWin_RichPresence.Properties.Settings.Default.AppleMusicRegion, (newInfo) => {
+
+                if (AMWin_RichPresence.Properties.Settings.Default.WebsiteScrobbleEnable) {
+                    if (newInfo == null) {
+                        _ = websiteScrobblerClient.StopAsync();
+                    } else if (newInfo.IsPaused) {
+                        _ = websiteScrobblerClient.SetPausedAsync(newInfo);
+                    } else {
+                        websiteScrobblerClient.Scrobbleit(newInfo);
+                    }
+                }
 
                 // don't update scraper if Apple Music is paused or not open
                 if (newInfo != null && (AMWin_RichPresence.Properties.Settings.Default.ShowRPWhenMusicPaused || !newInfo.IsPaused)) {
@@ -196,6 +222,14 @@ namespace AMWin_RichPresence {
 
         internal async Task<bool> UpdateListenBrainzCreds() {
             return await listenBrainzScrobblerClient.UpdateCredsAsync(listenBrainzCredentials);
+        }
+
+        internal async Task<bool> UpdateWebsiteCreds() {
+            return await websiteScrobblerClient.UpdateCredsAsync(websiteCredentials);
+        }
+
+        internal Task StopWebsiteScrobbling() {
+            return websiteScrobblerClient.StopAsync();
         }
 
         internal void UpdateRegion() {

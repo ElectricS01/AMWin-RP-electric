@@ -231,6 +231,18 @@
   <data name="Settings_Scrobbling_ListenBrainz_SectionTitle" xml:space="preserve">
     <value>ListenBrainz</value>
   </data>
+  <data name="Settings_Scrobbling_Website_SectionTitle" xml:space="preserve">
+    <value>Personal website</value>
+  </data>
+  <data name="Settings_Scrobbling_Website_ApiUrl" xml:space="preserve">
+    <value>Website API origin (HTTPS URL)</value>
+  </data>
+  <data name="Settings_Scrobbling_Website_TokenHelp" xml:space="preserve">
+    <value>Enter your website API origin and the session token returned when you log in. The token is stored in Windows Credential Manager.</value>
+  </data>
+  <data name="Settings_Scrobbling_Website_SessionToken" xml:space="preserve">
+    <value>Website session token</value>
+  </data>
   <data name="Settings_Scrobbling_ListenBrainz_UserToken" xml:space="preserve">
     <value>User token</value>
   </data>
@@ -284,6 +296,15 @@
   </data>
   <data name="Message_ListenBrainz_Authentication_Success" xml:space="preserve">
     <value>The ListenBrainz credentials were successfully authenticated.</value>
+  </data>
+  <data name="Message_Website_Authentication_Title" xml:space="preserve">
+    <value>Website Authentication</value>
+  </data>
+  <data name="Message_Website_Authentication_Fail" xml:space="preserve">
+    <value>The website credentials could not be authenticated. Check the API URL and session token.</value>
+  </data>
+  <data name="Message_Website_Authentication_Success" xml:space="preserve">
+    <value>The website credentials were successfully authenticated.</value>
   </data>
   <data name="DiscordButton_ListenOnAppleMusic" xml:space="preserve">
     <value>Listen on Apple Music</value>

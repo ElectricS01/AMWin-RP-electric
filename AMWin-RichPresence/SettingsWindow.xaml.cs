@@ -40,6 +40,7 @@ namespace AMWin_RichPresence {
             Image_GitHub.Source = new BitmapImage(new Uri(imagePath, UriKind.Relative));
             AppleMusicRegion.Text = Properties.Settings.Default.AppleMusicRegion.ToUpper();
             LastfmPassword.Password = GetLastFMPassword();
+            WebsiteSessionToken.Password = GetWebsiteSessionToken();
         }
 
         private void CheckBox_RunOnStartup_Click(object sender, RoutedEventArgs e) {
@@ -274,6 +275,15 @@ namespace AMWin_RichPresence {
             SaveSettings();
         }
 
+        private async void CheckBox_WebsiteScrobbleEnable_Click(object sender, RoutedEventArgs e) {
+            SaveSettings();
+            if (Properties.Settings.Default.WebsiteScrobbleEnable) {
+                await ((App)Application.Current).UpdateWebsiteCreds();
+            } else {
+                await ((App)Application.Current).StopWebsiteScrobbling();
+            }
+        }
+
         private void CheckBox_LastfmCleanAlbumName_Click(object sender, RoutedEventArgs e) {
             SaveSettings();
         }
@@ -404,9 +414,50 @@ namespace AMWin_RichPresence {
             }
         }
 
+        private async void SaveWebsiteCreds_Click(object sender, RoutedEventArgs e) {
+            try {
+                CredentialManager.WriteCredential(
+                    applicationName: Constants.WebsiteCredentialTargetName,
+                    userName: "",
+                    secret: WebsiteSessionToken.Password,
+                    persistence: CredentialPersistence.LocalMachine);
+                SaveSettings();
+
+                if (Properties.Settings.Default.WebsiteScrobbleEnable) {
+                    var result = await ((App)Application.Current).UpdateWebsiteCreds();
+                    await new MessageBox {
+                        Title = Localisation.Message_Website_Authentication_Title,
+                        Content = result
+                            ? Localisation.Message_Website_Authentication_Success
+                            : Localisation.Message_Website_Authentication_Fail,
+                        IsPrimaryButtonEnabled = false,
+                        IsSecondaryButtonEnabled = false,
+                        Owner = this,
+                        WindowStartupLocation = WindowStartupLocation.CenterOwner,
+                    }.ShowDialogAsync();
+                }
+            } catch (Exception ex) {
+                Trace.WriteLine(ex.Message);
+                Trace.WriteLine(ex.StackTrace);
+                await new MessageBox {
+                    Title = Localisation.Message_Website_Authentication_Title,
+                    Content = Localisation.Message_Website_Authentication_Fail,
+                    IsPrimaryButtonEnabled = false,
+                    IsSecondaryButtonEnabled = false,
+                    Owner = this,
+                    WindowStartupLocation = WindowStartupLocation.CenterOwner,
+                }.ShowDialogAsync();
+            }
+        }
+
         public static string GetLastFMPassword() {
             // Read the stored password from Windows Credential Manager and use it to log into Last.FM
             var cred = CredentialManager.ReadCredential(applicationName: Constants.LastFMCredentialTargetName);
+            return cred?.Password ?? String.Empty;
+        }
+
+        public static string GetWebsiteSessionToken() {
+            var cred = CredentialManager.ReadCredential(applicationName: Constants.WebsiteCredentialTargetName);
             return cred?.Password ?? String.Empty;
         }
 

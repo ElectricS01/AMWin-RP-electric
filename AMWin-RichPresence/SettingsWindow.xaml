@@ -393,6 +393,45 @@
                                             Click="SaveListenBrainzCreds_Click"/>
                                     </StackPanel>
                                 </ui:Card>
+
+                                <!-- Scrobbling settings: personal website -->
+                                <ui:Card Margin="0 15 0 5">
+                                    <StackPanel>
+                                        <DockPanel Margin="0 0 0 10">
+                                            <TextBlock
+                                                FontSize="16" FontWeight="SemiBold"
+                                                Text="{x:Static properties:Localisation.Settings_Scrobbling_Website_SectionTitle}"/>
+                                            <StackPanel HorizontalAlignment="Right">
+                                                <ui:ToggleSwitch
+                                                    x:Name="CheckBox_WebsiteScrobbleEnable" VerticalAlignment="Center" Margin="0 2 0 10"
+                                                    IsChecked="{Binding Source={x:Static properties:Settings.Default}, Path=WebsiteScrobbleEnable, Mode=TwoWay}"
+                                                    Click="CheckBox_WebsiteScrobbleEnable_Click"/>
+                                            </StackPanel>
+                                        </DockPanel>
+                                        <TextBlock
+                                            VerticalAlignment="Center"
+                                            Text="{x:Static properties:Localisation.Settings_Scrobbling_Website_ApiUrl}"/>
+                                        <TextBox
+                                            x:Name="WebsiteApiUrl" Margin="0 7 0 10" FontFamily="Cascadia Mono"
+                                            IsEnabled="{Binding IsChecked, ElementName=CheckBox_WebsiteScrobbleEnable}"
+                                            Text="{Binding Source={x:Static properties:Settings.Default}, Path=WebsiteApiUrl, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                            TextWrapping="Wrap"/>
+                                        <TextBlock
+                                            Margin="0 0 0 10" FontSize="12" TextWrapping="Wrap"
+                                            Text="{x:Static properties:Localisation.Settings_Scrobbling_Website_TokenHelp}"/>
+                                        <TextBlock
+                                            VerticalAlignment="Center"
+                                            Text="{x:Static properties:Localisation.Settings_Scrobbling_Website_SessionToken}"/>
+                                        <PasswordBox
+                                            x:Name="WebsiteSessionToken" Margin="0 7 0 10"
+                                            IsEnabled="{Binding IsChecked, ElementName=CheckBox_WebsiteScrobbleEnable}"/>
+                                        <Button
+                                            x:Name="SaveWebsiteCreds" Margin="0 7 0 0" VerticalAlignment="Center" HorizontalAlignment="Right"
+                                            IsEnabled="{Binding IsChecked, ElementName=CheckBox_WebsiteScrobbleEnable}"
+                                            Content="{x:Static properties:Localisation.Settings_Scrobbling_LastFM_SaveCredentials}"
+                                            Click="SaveWebsiteCreds_Click"/>
+                                    </StackPanel>
+                                </ui:Card>
                             </StackPanel>
                         </ScrollViewer>
                     </Border>

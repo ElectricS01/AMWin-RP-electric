@@ -94,6 +94,18 @@ namespace AMWin_RichPresence.Properties {
                 this["ListenBrainzUserToken"] = value;
             }
         }
+
+        [global::System.Configuration.UserScopedSettingAttribute()]
+        [global::System.Diagnostics.DebuggerNonUserCodeAttribute()]
+        [global::System.Configuration.DefaultSettingValueAttribute("")]
+        public string WebsiteApiUrl {
+            get {
+                return ((string)(this["WebsiteApiUrl"]));
+            }
+            set {
+                this["WebsiteApiUrl"] = value;
+            }
+        }
         
         [global::System.Configuration.UserScopedSettingAttribute()]
         [global::System.Diagnostics.DebuggerNonUserCodeAttribute()]
@@ -188,6 +200,18 @@ namespace AMWin_RichPresence.Properties {
             }
             set {
                 this["ListenBrainzEnable"] = value;
+            }
+        }
+
+        [global::System.Configuration.UserScopedSettingAttribute()]
+        [global::System.Diagnostics.DebuggerNonUserCodeAttribute()]
+        [global::System.Configuration.DefaultSettingValueAttribute("False")]
+        public bool WebsiteScrobbleEnable {
+            get {
+                return ((bool)(this["WebsiteScrobbleEnable"]));
+            }
+            set {
+                this["WebsiteScrobbleEnable"] = value;
             }
         }
         
