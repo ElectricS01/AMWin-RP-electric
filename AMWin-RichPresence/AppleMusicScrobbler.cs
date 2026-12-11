@@ -94,11 +94,15 @@ namespace AMWin_RichPresence {
 
         public abstract Task<bool> UpdateCredsAsync(C credentials);
 
-        protected abstract Task<bool> UpdateNowPlaying(string artist, string album, string song);
+        protected abstract Task<bool> UpdateNowPlaying(string artist, string album, string song, int durationSeconds, int positionSeconds);
 
-        protected abstract Task ScrobbleSong(string artist, string album, string song);
+        protected abstract Task ScrobbleSong(string artist, string album, string song, int durationSeconds, int positionSeconds);
 
         protected virtual void UpdateArtwork(AppleMusicInfo info) { }
+
+        protected virtual Task UpdateProgress(string artist, string album, string song, int durationSeconds, int positionSeconds) {
+            return Task.CompletedTask;
+        }
 
         public async void Scrobbleit(AppleMusicInfo info) {
             // This gets called every five seconds (Constants.RefreshPeriod) when a song is playing. There are some rules before we want to scrobble.
@@ -116,6 +120,8 @@ namespace AMWin_RichPresence {
                 var artist = Properties.Settings.Default.LastfmScrobblePrimaryArtist ? (await webScraper.GetArtistList()).FirstOrDefault(info.SongArtist) : info.SongArtist;
                 var album = Properties.Settings.Default.LastfmCleanAlbumName ? AlbumCleaner.CleanAlbumName(info.SongAlbum) : info.SongAlbum;
                 var song = Properties.Settings.Default.LastfmCleanSongName ? SongCleaner.CleanSongName(info.SongName) : info.SongName;
+                var durationSeconds = Math.Max(info.SongDuration ?? 0, 0);
+                var positionSeconds = Math.Clamp(info.CurrentTime ?? 0, 0, durationSeconds);
 
                 if (thisSongID != lastSongID) {
                     lastSongID = thisSongID;
@@ -138,7 +144,7 @@ namespace AMWin_RichPresence {
 
                         try {
                             scrobbleInProgress = true;
-                            await ScrobbleSong(artist, album, song);
+                            await ScrobbleSong(artist, album, song, durationSeconds, positionSeconds);
                             hasScrobbled = true;
                         } finally {
                             scrobbleInProgress = false;
@@ -149,10 +155,12 @@ namespace AMWin_RichPresence {
                 }
 
                 if (!nowPlayingSent) {
-                    nowPlayingSent = await UpdateNowPlaying(artist, album, song);
+                    nowPlayingSent = await UpdateNowPlaying(artist, album, song, durationSeconds, positionSeconds);
                     if (nowPlayingSent) {
                         logger?.Log($"[{serviceName} scrobbler] Updated now playing: {lastSongID}");
                     }
+                } else {
+                    await UpdateProgress(artist, album, song, durationSeconds, positionSeconds);
                 }
             } catch (Exception ex) {
                 logger?.Log($"[{serviceName} scrobbler] An error occurred while scrobbling: {ex}");
@@ -197,7 +205,7 @@ namespace AMWin_RichPresence {
             return await init(credentials);
         }
 
-        protected async override Task ScrobbleSong(string artist, string album, string song) {
+        protected async override Task ScrobbleSong(string artist, string album, string song, int durationSeconds, int positionSeconds) {
             if (lastFmScrobbler == null || lastfmAuth?.Authenticated != true) {
                 return;
             }
@@ -206,7 +214,7 @@ namespace AMWin_RichPresence {
             await lastFmScrobbler.ScrobbleAsync(scrobble);
         }
 
-        protected async override Task<bool> UpdateNowPlaying(string artist, string album, string song) {
+        protected async override Task<bool> UpdateNowPlaying(string artist, string album, string song, int durationSeconds, int positionSeconds) {
             if (trackApi == null || lastfmAuth?.Authenticated != true) {
                 return false;
             }
@@ -248,7 +256,7 @@ namespace AMWin_RichPresence {
             return await init(credentials);
         }
 
-        protected async override Task ScrobbleSong(string artist, string album, string song) {
+        protected async override Task ScrobbleSong(string artist, string album, string song, int durationSeconds, int positionSeconds) {
             if (string.IsNullOrEmpty(listenBrainzClient?.UserToken)) {
                 return;
             }
@@ -256,7 +264,7 @@ namespace AMWin_RichPresence {
             await listenBrainzClient.SubmitSingleListenAsync(song, artist, album);
         }
 
-        protected async override Task<bool> UpdateNowPlaying(string artist, string album, string song) {
+        protected async override Task<bool> UpdateNowPlaying(string artist, string album, string song, int durationSeconds, int positionSeconds) {
             if (string.IsNullOrEmpty(listenBrainzClient?.UserToken)) {
                 return false;
             }
@@ -279,6 +287,7 @@ namespace AMWin_RichPresence {
         private string? currentArtworkUrl;
         private string? currentArtworkBase64;
         private bool artworkLoaded;
+        private DateTime lastProgressSentAt = DateTime.MinValue;
 
         public AppleMusicWebsiteScrobbler(string region, Logger? logger = null) : base("Website", region, logger) { }
 
@@ -347,26 +356,47 @@ namespace AMWin_RichPresence {
             currentArtworkUrl = info.CoverArtUrl;
             currentArtworkBase64 = null;
             artworkLoaded = false;
+            logger?.Log(string.IsNullOrWhiteSpace(currentArtworkUrl)
+                ? "[Website scrobbler] No cover art URL available for current track"
+                : "[Website scrobbler] Cover art URL available for current track");
         }
 
-        protected async override Task ScrobbleSong(string artist, string album, string song) {
+        protected async override Task ScrobbleSong(string artist, string album, string song, int durationSeconds, int positionSeconds) {
             if (apiRoot == null || string.IsNullOrEmpty(sessionToken)) {
                 return;
             }
 
-            await SendEventAsync("scrobble", artist, album, song, await GetArtworkBase64Async());
+            await SendEventAsync("scrobble", artist, album, song, durationSeconds, positionSeconds, await GetArtworkBase64Async());
             lastWebsiteEvent = "scrobble";
         }
 
-        protected async override Task<bool> UpdateNowPlaying(string artist, string album, string song) {
+        protected async override Task<bool> UpdateNowPlaying(string artist, string album, string song, int durationSeconds, int positionSeconds) {
             if (apiRoot == null || string.IsNullOrEmpty(sessionToken)) {
                 return false;
             }
 
-            await SendEventAsync("now_playing", artist, album, song, await GetArtworkBase64Async());
+            await SendEventAsync("now_playing", artist, album, song, durationSeconds, positionSeconds, await GetArtworkBase64Async());
             lastWebsiteEvent = "now_playing";
             lastWebsiteSongId = lastSongID;
+            lastProgressSentAt = DateTime.UtcNow;
             return true;
+        }
+
+        protected async override Task UpdateProgress(string artist, string album, string song, int durationSeconds, int positionSeconds) {
+            if (apiRoot == null
+                || string.IsNullOrEmpty(sessionToken)
+                || playbackEventInProgress
+                || DateTime.UtcNow - lastProgressSentAt < TimeSpan.FromSeconds(30)) {
+                return;
+            }
+
+            playbackEventInProgress = true;
+            try {
+                await SendEventAsync("progress", artist, album, song, durationSeconds, positionSeconds);
+                lastProgressSentAt = DateTime.UtcNow;
+            } finally {
+                playbackEventInProgress = false;
+            }
         }
 
         public async Task SetPausedAsync(AppleMusicInfo info) {
@@ -388,7 +418,14 @@ namespace AMWin_RichPresence {
 
             playbackEventInProgress = true;
             try {
-                await SendEventAsync("paused", info.SongArtist, info.SongAlbum, info.SongName, await GetArtworkBase64Async());
+                await SendEventAsync(
+                    "paused",
+                    info.SongArtist,
+                    info.SongAlbum,
+                    info.SongName,
+                    Math.Max(info.SongDuration ?? 0, 0),
+                    Math.Clamp(info.CurrentTime ?? 0, 0, Math.Max(info.SongDuration ?? 0, 0)),
+                    await GetArtworkBase64Async());
                 lastWebsiteEvent = "paused";
                 lastWebsiteSongId = songId;
                 nowPlayingSent = false;
@@ -417,7 +454,7 @@ namespace AMWin_RichPresence {
                     lastSubmittedArtist ?? "",
                     lastSubmittedAlbum ?? "",
                     lastSubmittedTrack ?? "",
-                    lastSubmittedArtworkBase64);
+                    artworkBase64: lastSubmittedArtworkBase64);
                 lastWebsiteEvent = "stopped";
                 lastWebsiteSongId = null;
                 lastSubmittedArtist = null;
@@ -446,18 +483,27 @@ namespace AMWin_RichPresence {
             return request;
         }
 
-        private async Task SendEventAsync(string eventName, string artist, string album, string song, string? artworkBase64 = null) {
+        private async Task SendEventAsync(
+            string eventName,
+            string artist,
+            string album,
+            string song,
+            int durationSeconds = 0,
+            int positionSeconds = 0,
+            string? artworkBase64 = null) {
             if (apiRoot == null || string.IsNullOrEmpty(sessionToken)) {
                 throw new InvalidOperationException("Website scrobbler is not authenticated");
             }
 
-            var payload = new Dictionary<string, string> {
+            var payload = new Dictionary<string, object> {
                 ["event"] = eventName
             };
             if (eventName != "stopped" || !string.IsNullOrEmpty(song)) {
                 payload["album"] = album;
                 payload["artist"] = artist;
                 payload["track"] = song;
+                payload["duration_seconds"] = durationSeconds;
+                payload["position_seconds"] = positionSeconds;
                 if (!string.IsNullOrEmpty(artworkBase64)) {
                     payload["artwork_mime_type"] = "image/jpeg";
                     payload["artwork_base64"] = artworkBase64;
@@ -486,6 +532,9 @@ namespace AMWin_RichPresence {
                 lastSubmittedAlbum = album;
                 lastSubmittedTrack = song;
                 lastSubmittedArtworkBase64 = artworkBase64;
+                logger?.Log(payload.TryGetValue("artwork_base64", out var artwork)
+                    ? $"[Website scrobbler] {eventName} accepted with artwork ({((string)artwork).Length} base64 characters)"
+                    : $"[Website scrobbler] {eventName} accepted without artwork");
             }
         }
 
@@ -503,6 +552,7 @@ namespace AMWin_RichPresence {
             try {
                 var imageBytes = await Constants.HttpClient.GetByteArrayAsync(currentArtworkUrl);
                 currentArtworkBase64 = EncodeArtwork(imageBytes);
+                logger?.Log($"[Website scrobbler] Prepared cover art ({currentArtworkBase64.Length} base64 characters)");
                 return currentArtworkBase64;
             } catch (Exception ex) when (
                 ex is HttpRequestException
