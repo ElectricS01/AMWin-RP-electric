@@ -11,7 +11,8 @@
     Title="{x:Static properties:Localisation.Settings_Title}" 
     Icon="/Resources/AMWinRP.ico"
     ExtendsContentIntoTitleBar="True" ResizeMode="CanResize" WindowStartupLocation="CenterScreen"
-    MinWidth="665" Width="700" Height="850">
+    MinWidth="665" Width="700" Height="850"
+    PreviewKeyDown="SettingsWindow_PreviewKeyDown">
     <Grid TextElement.FontSize="14">
         <ui:TitleBar/>
         <DockPanel>

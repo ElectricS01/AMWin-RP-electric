@@ -6,6 +6,7 @@ using System.Linq;
 using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using Wpf.Ui.Appearance;
@@ -41,6 +42,13 @@ namespace AMWin_RichPresence {
             AppleMusicRegion.Text = Properties.Settings.Default.AppleMusicRegion.ToUpper();
             LastfmPassword.Password = GetLastFMPassword();
             WebsiteSessionToken.Password = GetWebsiteSessionToken();
+        }
+
+        private void SettingsWindow_PreviewKeyDown(object sender, KeyEventArgs e) {
+            if (e.Key == Key.Q && Keyboard.Modifiers == ModifierKeys.Control) {
+                e.Handled = true;
+                Application.Current.Shutdown();
+            }
         }
 
         private void CheckBox_RunOnStartup_Click(object sender, RoutedEventArgs e) {

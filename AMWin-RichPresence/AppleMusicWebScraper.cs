@@ -311,19 +311,62 @@ namespace AMWin_RichPresence {
 
         // Get album artwork image
         // -----------------------------------------------
-        // Supported APIs: Last.FM, Apple Music web search
+        // Supported APIs: Last.FM, Apple Music web search, iTunes Search API
         public async Task<string?> GetAlbumArtUrl() {
             try {
                 var lastFmImg = (lastFmApiKey == null || lastFmApiKey == "") ? null : await GetAlbumArtUrlLastFm();
                 if (lastFmApiKey != null && lastFmImg == null) {
                     logger?.Log($"[GetAlbumArtUrl] LastFM lookup failed, falling back to Apple Music Web");
                 }
-                return lastFmImg ?? await GetAlbumArtUrlAppleMusic();
+                var appleMusicImg = lastFmImg ?? await GetAlbumArtUrlAppleMusic();
+                return appleMusicImg ?? await GetAlbumArtUrlITunes();
             } catch (Exception ex) {
                 logger?.Log($"[GetAlbumArtUrl] An exception occurred: {ex}");
                 return null;
             }
         }
+
+        private async Task<string?> GetAlbumArtUrlITunes() {
+            var searchTerm = Uri.EscapeDataString($"{songName} {songArtist} {songAlbum}");
+            var url = $"https://itunes.apple.com/search?term={searchTerm}&entity=song&limit=10";
+            var response = await Constants.HttpClient.GetStringAsync(url);
+            using var json = JsonDocument.Parse(response);
+            if (!json.RootElement.TryGetProperty("results", out var results)
+                || results.ValueKind != JsonValueKind.Array) {
+                logger?.Log("[GetAlbumArtUrlITunes] No results returned");
+                return null;
+            }
+
+            JsonElement? matchingTrack = null;
+            foreach (var result in results.EnumerateArray()) {
+                if (!result.TryGetProperty("trackName", out var trackName)
+                    || !result.TryGetProperty("artistName", out var artistName)
+                    || !result.TryGetProperty("artworkUrl100", out var artworkUrl)
+                    || !string.Equals(trackName.GetString(), songName, StringComparison.OrdinalIgnoreCase)
+                    || !string.Equals(artistName.GetString(), songArtist, StringComparison.OrdinalIgnoreCase)
+                    || artworkUrl.ValueKind != JsonValueKind.String) {
+                    continue;
+                }
+
+                if (result.TryGetProperty("collectionName", out var collectionName)
+                    && string.Equals(collectionName.GetString(), songAlbum, StringComparison.OrdinalIgnoreCase)) {
+                    logger?.Log("[GetAlbumArtUrlITunes] Found matching track and album artwork");
+                    return UpscaleImageUrl(artworkUrl.GetString()!);
+                }
+
+                matchingTrack ??= result;
+            }
+
+            if (matchingTrack is JsonElement fallback
+                && fallback.TryGetProperty("artworkUrl100", out var fallbackArtwork)) {
+                logger?.Log("[GetAlbumArtUrlITunes] Found matching track artwork");
+                return UpscaleImageUrl(fallbackArtwork.GetString()!);
+            }
+
+            logger?.Log("[GetAlbumArtUrlITunes] No matching track found");
+            return null;
+        }
+
         private async Task<string?> GetAlbumArtUrlLastFm() {
             var url = $"http://ws.audioscrobbler.com/2.0/?method=album.getinfo&api_key={lastFmApiKey}&artist={Uri.EscapeDataString(songArtist)}&album={Uri.EscapeDataString(AlbumCleaner.CleanAlbumName(songAlbum))}&format=json";
             var j = await GetURLJson(url, "GetAlbumArtUrlLastFm");

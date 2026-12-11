@@ -287,6 +287,7 @@ namespace AMWin_RichPresence {
         private string? currentArtworkUrl;
         private string? currentArtworkBase64;
         private bool artworkLoaded;
+        private bool artworkUrlInitialized;
         private DateTime lastProgressSentAt = DateTime.MinValue;
 
         public AppleMusicWebsiteScrobbler(string region, Logger? logger = null) : base("Website", region, logger) { }
@@ -349,13 +350,15 @@ namespace AMWin_RichPresence {
         }
 
         protected override void UpdateArtwork(AppleMusicInfo info) {
-            if (currentArtworkUrl == info.CoverArtUrl) {
+            if (artworkUrlInitialized && currentArtworkUrl == info.CoverArtUrl) {
                 return;
             }
 
+            artworkUrlInitialized = true;
             currentArtworkUrl = info.CoverArtUrl;
             currentArtworkBase64 = null;
             artworkLoaded = false;
+            nowPlayingSent = false;
             logger?.Log(string.IsNullOrWhiteSpace(currentArtworkUrl)
                 ? "[Website scrobbler] No cover art URL available for current track"
                 : "[Website scrobbler] Cover art URL available for current track");
@@ -375,7 +378,12 @@ namespace AMWin_RichPresence {
                 return false;
             }
 
-            await SendEventAsync("now_playing", artist, album, song, durationSeconds, positionSeconds, await GetArtworkBase64Async());
+            var artworkBase64 = await GetArtworkBase64Async();
+            if (!string.IsNullOrWhiteSpace(currentArtworkUrl) && artworkBase64 == null) {
+                return false;
+            }
+
+            await SendEventAsync("now_playing", artist, album, song, durationSeconds, positionSeconds, artworkBase64);
             lastWebsiteEvent = "now_playing";
             lastWebsiteSongId = lastSongID;
             lastProgressSentAt = DateTime.UtcNow;
@@ -418,6 +426,11 @@ namespace AMWin_RichPresence {
 
             playbackEventInProgress = true;
             try {
+                var artworkBase64 = await GetArtworkBase64Async();
+                if (!string.IsNullOrWhiteSpace(currentArtworkUrl) && artworkBase64 == null) {
+                    return;
+                }
+
                 await SendEventAsync(
                     "paused",
                     info.SongArtist,
@@ -425,7 +438,7 @@ namespace AMWin_RichPresence {
                     info.SongName,
                     Math.Max(info.SongDuration ?? 0, 0),
                     Math.Clamp(info.CurrentTime ?? 0, 0, Math.Max(info.SongDuration ?? 0, 0)),
-                    await GetArtworkBase64Async());
+                    artworkBase64);
                 lastWebsiteEvent = "paused";
                 lastWebsiteSongId = songId;
                 nowPlayingSent = false;
@@ -548,10 +561,10 @@ namespace AMWin_RichPresence {
                 return null;
             }
 
-            artworkLoaded = true;
             try {
                 var imageBytes = await Constants.HttpClient.GetByteArrayAsync(currentArtworkUrl);
                 currentArtworkBase64 = EncodeArtwork(imageBytes);
+                artworkLoaded = true;
                 logger?.Log($"[Website scrobbler] Prepared cover art ({currentArtworkBase64.Length} base64 characters)");
                 return currentArtworkBase64;
             } catch (Exception ex) when (
@@ -560,6 +573,7 @@ namespace AMWin_RichPresence {
                 or InvalidDataException
                 or FormatException
                 or NotSupportedException) {
+                artworkLoaded = false;
                 logger?.Log($"[Website scrobbler] Could not load cover art: {ex.Message}");
                 return null;
             }
