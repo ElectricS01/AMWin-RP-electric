@@ -111,7 +111,9 @@ internal class AppleMusicDiscordClient {
                 Details = songName,
                 State = songArtist,
                 Assets = new Assets() {
-                    LargeImageKey = (showBigImage ? amInfo.CoverArtUrl : null) ?? Constants.DiscordAppleMusicImageKey ?? "",
+                    LargeImageKey = amInfo.IsVinyl
+                        ? (showBigImage ? amInfo.CoverArtUrl : null) ?? ""
+                        : (showBigImage ? amInfo.CoverArtUrl : null) ?? Constants.DiscordAppleMusicImageKey ?? "",
                     LargeImageText = songLyrics ?? (showAlbumTitle ? songAlbum : ""),
                     SmallImageKey = "",
                     SmallImageText = ""
@@ -140,7 +142,9 @@ internal class AppleMusicDiscordClient {
                 rp.Buttons = buttons.ToArray();
             }
 
-            if (amInfo.IsPaused) {
+            if (amInfo.IsVinyl) {
+                rp.Assets.SmallImageKey = "";
+            } else if (amInfo.IsPaused) {
                 rp.Assets.SmallImageKey = Constants.DiscordAppleMusicPauseImageKey ?? "";
             } else if (showSmallImage) {
                 rp.Assets.SmallImageKey = ((!showBigImage || amInfo.CoverArtUrl == null) ? Constants.DiscordAppleMusicPlayImageKey : Constants.DiscordAppleMusicImageKey) ?? "";

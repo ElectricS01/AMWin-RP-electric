@@ -358,5 +358,41 @@ namespace AMWin_RichPresence.Properties {
                 this["DiscordClientPreference"] = value;
             }
         }
+
+        [global::System.Configuration.UserScopedSettingAttribute()]
+        [global::System.Diagnostics.DebuggerNonUserCodeAttribute()]
+        [global::System.Configuration.DefaultSettingValueAttribute("False")]
+        public bool VinylLineInEnabled {
+            get {
+                return ((bool)(this["VinylLineInEnabled"]));
+            }
+            set {
+                this["VinylLineInEnabled"] = value;
+            }
+        }
+
+        [global::System.Configuration.UserScopedSettingAttribute()]
+        [global::System.Diagnostics.DebuggerNonUserCodeAttribute()]
+        [global::System.Configuration.DefaultSettingValueAttribute("System default input")]
+        public string VinylInputDeviceName {
+            get {
+                return ((string)(this["VinylInputDeviceName"]));
+            }
+            set {
+                this["VinylInputDeviceName"] = value;
+            }
+        }
+
+        [global::System.Configuration.UserScopedSettingAttribute()]
+        [global::System.Diagnostics.DebuggerNonUserCodeAttribute()]
+        [global::System.Configuration.DefaultSettingValueAttribute("python")]
+        public string VinylPythonExecutable {
+            get {
+                return ((string)(this["VinylPythonExecutable"]));
+            }
+            set {
+                this["VinylPythonExecutable"] = value;
+            }
+        }
     }
 }

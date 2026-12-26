@@ -25,7 +25,14 @@ namespace AMWin_RichPresence {
         private AppleMusicLastFmScrobbler lastFmScrobblerClient;
         private AppleMusicListenBrainzScrobbler listenBrainzScrobblerClient;
         private AppleMusicWebsiteScrobbler websiteScrobblerClient;
+        private AppleMusicLastFmScrobbler vinylLastFmScrobblerClient;
+        private AppleMusicListenBrainzScrobbler vinylListenBrainzScrobblerClient;
+        private AppleMusicWebsiteScrobbler vinylWebsiteScrobblerClient;
+        private VinylLineInService? vinylLineInService;
         private Logger? logger;
+        private readonly SemaphoreSlim vinylConfigurationLock = new(1, 1);
+        private readonly object sourceDispatchLock = new();
+        private readonly PlaybackSourceSelector playbackSourceSelector = new();
 
         internal static string NormalizeLanguageCode(string? languageCode) {
             return languageCode?.Trim().ToLowerInvariant() switch {
@@ -137,6 +144,8 @@ namespace AMWin_RichPresence {
             var amRegion = AMWin_RichPresence.Properties.Settings.Default.AppleMusicRegion;
             lastFmScrobblerClient = new AppleMusicLastFmScrobbler(region: amRegion, logger: logger);
             _ = lastFmScrobblerClient.init(lastFmCredentials);
+            vinylLastFmScrobblerClient = new AppleMusicLastFmScrobbler(region: amRegion, logger: logger);
+            _ = vinylLastFmScrobblerClient.init(lastFmCredentials);
 
             var lastFMApiKey = AMWin_RichPresence.Properties.Settings.Default.LastfmAPIKey;
             if (lastFMApiKey == null || lastFMApiKey == "") {
@@ -146,53 +155,24 @@ namespace AMWin_RichPresence {
             // start ListenBrainz scrobbler
             listenBrainzScrobblerClient = new AppleMusicListenBrainzScrobbler(region: amRegion, logger: logger);
             _ = listenBrainzScrobblerClient.init(listenBrainzCredentials);
+            vinylListenBrainzScrobblerClient = new AppleMusicListenBrainzScrobbler(region: amRegion, logger: logger);
+            _ = vinylListenBrainzScrobblerClient.init(listenBrainzCredentials);
 
             // start personal website scrobbler
             websiteScrobblerClient = new AppleMusicWebsiteScrobbler(region: amRegion, logger: logger);
+            vinylWebsiteScrobblerClient = new AppleMusicWebsiteScrobbler(region: amRegion, logger: logger);
             if (AMWin_RichPresence.Properties.Settings.Default.WebsiteScrobbleEnable) {
                 _ = websiteScrobblerClient.init(websiteCredentials);
+                _ = vinylWebsiteScrobblerClient.init(websiteCredentials);
             }
 
             // start Apple Music scraper
-            amScraper = new(lastFMApiKey, Constants.RefreshPeriod, classicalComposerAsArtist, AMWin_RichPresence.Properties.Settings.Default.AppleMusicRegion, (newInfo) => {
+            amScraper = new(lastFMApiKey, Constants.RefreshPeriod, classicalComposerAsArtist,
+                AMWin_RichPresence.Properties.Settings.Default.AppleMusicRegion, OnAppleMusicPlaybackUpdated, logger);
 
-                if (AMWin_RichPresence.Properties.Settings.Default.WebsiteScrobbleEnable) {
-                    if (newInfo == null) {
-                        _ = websiteScrobblerClient.StopAsync();
-                    } else if (newInfo.IsPaused) {
-                        _ = websiteScrobblerClient.SetPausedAsync(newInfo);
-                    } else {
-                        websiteScrobblerClient.Scrobbleit(newInfo);
-                    }
-                }
-
-                // don't update scraper if Apple Music is paused or not open
-                if (newInfo != null && (AMWin_RichPresence.Properties.Settings.Default.ShowRPWhenMusicPaused || !newInfo.IsPaused)) {
-
-                    // Discord RP update
-                    if (AMWin_RichPresence.Properties.Settings.Default.EnableDiscordRP) {
-                        discordClient.Enable();
-                        discordClient.SetPresence(newInfo,
-                            AMWin_RichPresence.Properties.Settings.Default.ShowAppleMusicIcon,
-                            AMWin_RichPresence.Properties.Settings.Default.EnableRPCoverImages,
-                            AMWin_RichPresence.Properties.Settings.Default.ShowAlbumTitle);
-                    } else {
-                        discordClient.Disable();
-                    }
-
-                    // Last.FM scrobble update
-                    if (AMWin_RichPresence.Properties.Settings.Default.LastfmEnable) {
-                        lastFmScrobblerClient.Scrobbleit(newInfo);
-                    }
-
-                    // ListenBrainz scrobble update
-                    if (AMWin_RichPresence.Properties.Settings.Default.ListenBrainzEnable) {
-                        listenBrainzScrobblerClient.Scrobbleit(newInfo);
-                    }
-                } else {
-                    discordClient.Disable();
-                }
-            }, logger);
+            if (AMWin_RichPresence.Properties.Settings.Default.VinylLineInEnabled) {
+                _ = UpdateVinylLineInAsync();
+            }
         }
 
         protected override void OnStartup(StartupEventArgs e) {
@@ -207,10 +187,130 @@ namespace AMWin_RichPresence {
             }
         }
 
-        private void Application_Exit(object sender, ExitEventArgs e) {
+        private async void Application_Exit(object sender, ExitEventArgs e) {
             taskbarIcon?.Dispose();
+            await vinylConfigurationLock.WaitAsync();
+            try {
+                if (vinylLineInService != null) {
+                    vinylLineInService.PlaybackUpdated -= OnVinylPlaybackUpdated;
+                    await vinylLineInService.StopAsync();
+                    vinylLineInService = null;
+                }
+            } finally {
+                vinylConfigurationLock.Release();
+            }
             discordClient.Disable();
             logger?.Log("Application finished");
+        }
+
+        private void OnAppleMusicPlaybackUpdated(AppleMusicInfo? info) {
+            PublishPlaybackUpdate(info, PlaybackSource.AppleMusic);
+        }
+
+        private void OnVinylPlaybackUpdated(AppleMusicInfo? info) {
+            PublishPlaybackUpdate(info, PlaybackSource.Vinyl);
+        }
+
+        private void PublishPlaybackUpdate(AppleMusicInfo? info, PlaybackSource source) {
+            lock (sourceDispatchLock) {
+                var sourceWebsiteScrobbler = source == PlaybackSource.Vinyl
+                    ? vinylWebsiteScrobblerClient
+                    : websiteScrobblerClient;
+                if (AMWin_RichPresence.Properties.Settings.Default.WebsiteScrobbleEnable) {
+                    if (info == null) {
+                        _ = sourceWebsiteScrobbler.StopAsync();
+                    } else if (info.IsPaused) {
+                        _ = sourceWebsiteScrobbler.SetPausedAsync(info);
+                    } else {
+                        sourceWebsiteScrobbler.Scrobbleit(info);
+                    }
+                }
+
+                if (info != null && (AMWin_RichPresence.Properties.Settings.Default.ShowRPWhenMusicPaused || !info.IsPaused)) {
+                    var sourceLastFmScrobbler = source == PlaybackSource.Vinyl
+                        ? vinylLastFmScrobblerClient
+                        : lastFmScrobblerClient;
+                    var sourceListenBrainzScrobbler = source == PlaybackSource.Vinyl
+                        ? vinylListenBrainzScrobblerClient
+                        : listenBrainzScrobblerClient;
+                    if (AMWin_RichPresence.Properties.Settings.Default.LastfmEnable) {
+                        sourceLastFmScrobbler.Scrobbleit(info);
+                    }
+
+                    if (AMWin_RichPresence.Properties.Settings.Default.ListenBrainzEnable) {
+                        sourceListenBrainzScrobbler.Scrobbleit(info);
+                    }
+                }
+
+                var selectedPresence = playbackSourceSelector.Update(
+                    source,
+                    info,
+                    DateTime.UtcNow,
+                    AMWin_RichPresence.Properties.Settings.Default.ShowRPWhenMusicPaused);
+                ApplyDiscordPresence(selectedPresence);
+            }
+        }
+
+        private void ApplyDiscordPresence(AppleMusicInfo? info) {
+            lock (sourceDispatchLock) {
+                if (AMWin_RichPresence.Properties.Settings.Default.EnableDiscordRP && info != null) {
+                    discordClient.Enable();
+                    discordClient.SetPresence(info,
+                        AMWin_RichPresence.Properties.Settings.Default.ShowAppleMusicIcon,
+                        AMWin_RichPresence.Properties.Settings.Default.EnableRPCoverImages,
+                        AMWin_RichPresence.Properties.Settings.Default.ShowAlbumTitle);
+                } else {
+                    discordClient.Disable();
+                }
+            }
+        }
+
+        internal async Task<bool> UpdateVinylLineInAsync() {
+            await vinylConfigurationLock.WaitAsync();
+            try {
+                if (vinylLineInService != null) {
+                    vinylLineInService.PlaybackUpdated -= OnVinylPlaybackUpdated;
+                    await vinylLineInService.StopAsync();
+                    vinylLineInService = null;
+                }
+
+                _ = vinylWebsiteScrobblerClient.StopAsync();
+                lock (sourceDispatchLock) {
+                    var selectedInfo = playbackSourceSelector.Update(
+                        PlaybackSource.Vinyl,
+                        null,
+                        DateTime.UtcNow,
+                        AMWin_RichPresence.Properties.Settings.Default.ShowRPWhenMusicPaused);
+                    ApplyDiscordPresence(selectedInfo);
+                }
+
+                if (!AMWin_RichPresence.Properties.Settings.Default.VinylLineInEnabled) {
+                    return true;
+                }
+
+                try {
+                    var service = new VinylLineInService(
+                        AMWin_RichPresence.Properties.Settings.Default.VinylInputDeviceName,
+                        AMWin_RichPresence.Properties.Settings.Default.VinylPythonExecutable,
+                        AMWin_RichPresence.Properties.Settings.Default.AppleMusicRegion,
+                        AMWin_RichPresence.Properties.Settings.Default.LastfmAPIKey,
+                        logger);
+                    service.PlaybackUpdated += OnVinylPlaybackUpdated;
+                    vinylLineInService = service;
+                    await service.StartAsync();
+                    return true;
+                } catch (Exception ex) {
+                    logger?.Log($"[Vinyl] Could not start line-in monitoring: {ex.Message}");
+                    if (vinylLineInService != null) {
+                        vinylLineInService.PlaybackUpdated -= OnVinylPlaybackUpdated;
+                        await vinylLineInService.StopAsync();
+                        vinylLineInService = null;
+                    }
+                    return false;
+                }
+            } finally {
+                vinylConfigurationLock.Release();
+            }
         }
 
         internal void UpdateRPStatusDisplay(AppleMusicDiscordClient.RPStatusDisplayOptions newVal) {
@@ -222,7 +322,10 @@ namespace AMWin_RichPresence {
         }
 
         internal async Task<bool> UpdateLastfmCreds() {
-            return await lastFmScrobblerClient.UpdateCredsAsync(lastFmCredentials);
+            var results = await Task.WhenAll(
+                lastFmScrobblerClient.UpdateCredsAsync(lastFmCredentials),
+                vinylLastFmScrobblerClient.UpdateCredsAsync(lastFmCredentials));
+            return results.All(result => result);
         }
 
         internal Task<(string Username, string SessionKey)> AuthorizeLastFmAsync() {
@@ -230,15 +333,21 @@ namespace AMWin_RichPresence {
         }
 
         internal async Task<bool> UpdateListenBrainzCreds() {
-            return await listenBrainzScrobblerClient.UpdateCredsAsync(listenBrainzCredentials);
+            var results = await Task.WhenAll(
+                listenBrainzScrobblerClient.UpdateCredsAsync(listenBrainzCredentials),
+                vinylListenBrainzScrobblerClient.UpdateCredsAsync(listenBrainzCredentials));
+            return results.All(result => result);
         }
 
         internal async Task<bool> UpdateWebsiteCreds() {
-            return await websiteScrobblerClient.UpdateCredsAsync(websiteCredentials);
+            var results = await Task.WhenAll(
+                websiteScrobblerClient.UpdateCredsAsync(websiteCredentials),
+                vinylWebsiteScrobblerClient.UpdateCredsAsync(websiteCredentials));
+            return results.All(result => result);
         }
 
         internal Task StopWebsiteScrobbling() {
-            return websiteScrobblerClient.StopAsync();
+            return Task.WhenAll(websiteScrobblerClient.StopAsync(), vinylWebsiteScrobblerClient.StopAsync());
         }
 
         internal void UpdateRegion() {

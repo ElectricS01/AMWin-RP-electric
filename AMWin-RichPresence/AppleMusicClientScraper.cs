@@ -24,6 +24,7 @@ namespace AMWin_RichPresence {
         public int? SongDuration = null;
         public List<string>? ArtistList = null;
         public string? CoverArtUrl = null;
+        public bool IsVinyl = false;
         public string? SongUrl = null;
         public string? ArtistUrl = null;
         public int? CurrentTime = null;

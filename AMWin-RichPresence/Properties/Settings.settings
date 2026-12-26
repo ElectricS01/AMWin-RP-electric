@@ -87,5 +87,14 @@
     <Setting Name="DiscordClientPreference" Type="System.Int32" Scope="User">
       <Value Profile="(Default)">0</Value>
     </Setting>
+    <Setting Name="VinylLineInEnabled" Type="System.Boolean" Scope="User">
+      <Value Profile="(Default)">False</Value>
+    </Setting>
+    <Setting Name="VinylInputDeviceName" Type="System.String" Scope="User">
+      <Value Profile="(Default)">System default input</Value>
+    </Setting>
+    <Setting Name="VinylPythonExecutable" Type="System.String" Scope="User">
+      <Value Profile="(Default)">python</Value>
+    </Setting>
   </Settings>
 </SettingsFile>

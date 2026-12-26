@@ -2,7 +2,7 @@
 ![GitHub release (latest by date including pre-releases)](https://img.shields.io/github/downloads-pre/PKBeam/AMWin-RP/total) ![GitHub release (latest by date including pre-releases)](https://img.shields.io/github/downloads-pre/PKBeam/AMWin-RP/latest/total) &nbsp; ([한국어](README-KO.md) | [日本語](README-JA.md) | [Russian](README-RU.md) | [Español de Latinoamérica](README-ES_419.md) | [Español de España](README-ES.md) | [Deutsch](README-DE.md))
 
 A Discord Rich Presence client for Apple Music's native Windows app.  
-Also includes scrobbling for Last.FM and ListenBrainz.
+Also includes scrobbling for Last.FM and ListenBrainz, plus optional vinyl line-in recognition.
 
 <image width=450 src="https://github.com/user-attachments/assets/df5d6a83-4630-4384-b521-bc80c286a499" />
 &nbsp; &nbsp; 
@@ -49,6 +49,13 @@ The Last.FM password is stored in [Windows Credentials Manager](https://support.
 
 ### ListenBrainz 
 You can scrobble to ListenBrainz by adding your user token in the settings.
+
+### Vinyl line-in
+Vinyl recognition can be enabled in the Scrobbling settings without starting the separate vinylscrobbles app. Select the Windows recording device connected to your turntable/preamp and enable **Vinyl line-in recognition**. Both Apple Music scraping and line-in capture stay active concurrently, and each has its own scrobbler client state. Both detected tracks are submitted to the enabled scrobblers; if Apple Music audio is routed into the selected input, duplicate scrobbles may occur. Discord supports one Rich Presence activity at a time; it displays the most recently updated active source. Services with account-wide now-playing state likewise show the most recent event.
+
+Recognition uses the ShazamIO behavior from vinylscrobbles and does not require an AudD account or API key. Install Python and ShazamIO separately (`python -m pip install shazamio`), then set the Python executable in AMWin-RP settings if the default `python` command does not resolve to that environment. AMWin-RP sends 12-second audio clips to the helper through stdin and does not save audio clips locally. The .NET release includes the helper script and NAudio, but does **not** bundle Python or ShazamIO; recognition requires the configured external Python environment and an internet connection. Recognition is not guaranteed for every recording, and offline recognition/scrobbling is not available.
+
+Vinyl tracks also use AMWin-RP's album-art lookup fallback: Last.fm when configured, then Apple Music web search, then the iTunes Search API. Artwork is attached to the vinyl playback info when a match is found.
 
 ## Reporting Bugs
 Before creating a new issue, please make sure your problem does not fall under an existing issue.  

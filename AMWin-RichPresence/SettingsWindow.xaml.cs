@@ -22,6 +22,7 @@ namespace AMWin_RichPresence {
     public partial class SettingsWindow : FluentWindow {
         private bool isLanguageSelectorInitialized;
         private bool isDiscordClientSelectorInitialized;
+        private bool isVinylDeviceSelectorInitialized;
 
         private bool amRegionValid {
             get { return Constants.ValidAppleMusicRegions.Contains(AppleMusicRegion.Text.ToLower()); }
@@ -33,6 +34,7 @@ namespace AMWin_RichPresence {
             InitializeComponent();
             InitializeLanguageSelector();
             InitializeDiscordClientSelector();
+            InitializeVinylInputDevices();
 
             string imagePath = IsDarkMode()
                 ? "/Resources/GitHub_Invertocat_White.png"
@@ -46,6 +48,7 @@ namespace AMWin_RichPresence {
                 : string.Format(
                     Localisation.Settings_Scrobbling_LastFM_ConnectedAs,
                     Properties.Settings.Default.LastfmUsername);
+            UpdateVinylPythonStatus();
         }
 
         private void SettingsWindow_PreviewKeyDown(object sender, KeyEventArgs e) {
@@ -294,6 +297,101 @@ namespace AMWin_RichPresence {
             } else {
                 await ((App)Application.Current).StopWebsiteScrobbling();
             }
+        }
+
+        private void InitializeVinylInputDevices() {
+            try {
+                foreach (var device in VinylLineInService.GetInputDevices()) {
+                    ComboBox_VinylInputDevice.Items.Add(new ComboBoxItem {
+                        Content = device.Name,
+                        Tag = device.Name
+                    });
+                }
+            } catch (Exception ex) {
+                Trace.WriteLine($"Could not enumerate vinyl input devices: {ex.Message}");
+                ComboBox_VinylInputDevice.Items.Add(new ComboBoxItem {
+                    Content = VinylLineInService.DefaultDeviceName,
+                    Tag = VinylLineInService.DefaultDeviceName
+                });
+            }
+
+            var selectedDevice = Properties.Settings.Default.VinylInputDeviceName;
+            ComboBox_VinylInputDevice.SelectedItem = ComboBox_VinylInputDevice.Items
+                .OfType<ComboBoxItem>()
+                .FirstOrDefault(item => string.Equals(item.Tag as string, selectedDevice, StringComparison.OrdinalIgnoreCase))
+                ?? ComboBox_VinylInputDevice.Items.OfType<ComboBoxItem>().FirstOrDefault();
+            if (ComboBox_VinylInputDevice.SelectedItem is ComboBoxItem selected
+                && selected.Tag is string deviceName
+                && selectedDevice != deviceName) {
+                Properties.Settings.Default.VinylInputDeviceName = deviceName;
+                SaveSettings();
+            }
+
+            isVinylDeviceSelectorInitialized = true;
+        }
+
+        private async void CheckBox_VinylLineInEnable_Click(object sender, RoutedEventArgs e) {
+            Properties.Settings.Default.VinylLineInEnabled = CheckBox_VinylLineInEnable.IsChecked == true;
+            SaveSettings();
+            if (!await ((App)Application.Current).UpdateVinylLineInAsync()) {
+                Properties.Settings.Default.VinylLineInEnabled = false;
+                CheckBox_VinylLineInEnable.IsChecked = false;
+                SaveSettings();
+                await new MessageBox {
+                    Title = "Vinyl line-in",
+                    Content = "Could not start vinyl recognition. Install ShazamIO for the selected Python interpreter and check that the input device is available. See the AMWin-RP log for details.",
+                    IsPrimaryButtonEnabled = false,
+                    IsSecondaryButtonEnabled = false,
+                    Owner = this,
+                    WindowStartupLocation = WindowStartupLocation.CenterOwner,
+                }.ShowDialogAsync();
+            }
+        }
+
+        private async void ComboBox_VinylInputDevice_SelectionChanged(object sender, SelectionChangedEventArgs e) {
+            if (!isVinylDeviceSelectorInitialized
+                || ComboBox_VinylInputDevice.SelectedItem is not ComboBoxItem selected
+                || selected.Tag is not string deviceName) {
+                return;
+            }
+
+            Properties.Settings.Default.VinylInputDeviceName = deviceName;
+            SaveSettings();
+            if (Properties.Settings.Default.VinylLineInEnabled
+                && !await ((App)Application.Current).UpdateVinylLineInAsync()) {
+                await new MessageBox {
+                    Title = "Vinyl line-in",
+                    Content = "Could not open the selected audio input. Choose an available input device or check the AMWin-RP log.",
+                    IsPrimaryButtonEnabled = false,
+                    IsSecondaryButtonEnabled = false,
+                    Owner = this,
+                    WindowStartupLocation = WindowStartupLocation.CenterOwner,
+                }.ShowDialogAsync();
+            }
+        }
+
+        private async void SaveVinylPythonExecutable_Click(object sender, RoutedEventArgs e) {
+            Properties.Settings.Default.VinylPythonExecutable = VinylPythonExecutable.Text.Trim();
+            SaveSettings();
+            UpdateVinylPythonStatus();
+            if (Properties.Settings.Default.VinylLineInEnabled
+                && !await ((App)Application.Current).UpdateVinylLineInAsync()) {
+                await new MessageBox {
+                    Title = "Vinyl line-in",
+                    Content = "Could not start the configured Python/ShazamIO runtime. Verify the executable path and install shazamio in that environment.",
+                    IsPrimaryButtonEnabled = false,
+                    IsSecondaryButtonEnabled = false,
+                    Owner = this,
+                    WindowStartupLocation = WindowStartupLocation.CenterOwner,
+                }.ShowDialogAsync();
+            }
+        }
+
+        private void UpdateVinylPythonStatus() {
+            var executable = string.IsNullOrWhiteSpace(Properties.Settings.Default.VinylPythonExecutable)
+                ? "python"
+                : Properties.Settings.Default.VinylPythonExecutable;
+            VinylPythonStatus.Text = $"Recognition uses ShazamIO through '{executable}'. Python and shazamio must be installed separately.";
         }
 
         private void CheckBox_LastfmCleanAlbumName_Click(object sender, RoutedEventArgs e) {

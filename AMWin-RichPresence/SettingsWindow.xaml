@@ -423,6 +423,36 @@
                                             Click="SaveWebsiteCreds_Click"/>
                                     </StackPanel>
                                 </ui:Card>
+
+                                <!-- Vinyl line-in recognition -->
+                                <ui:Card Margin="0 15 0 5">
+                                    <StackPanel>
+                                        <DockPanel Margin="0 0 0 10">
+                                            <TextBlock FontSize="16" FontWeight="SemiBold" Text="Vinyl line-in recognition"/>
+                                            <StackPanel HorizontalAlignment="Right">
+                                                <ui:ToggleSwitch
+                                                    x:Name="CheckBox_VinylLineInEnable"
+                                                    IsChecked="{Binding Source={x:Static properties:Settings.Default}, Path=VinylLineInEnabled, Mode=TwoWay}"
+                                                    Click="CheckBox_VinylLineInEnable_Click"/>
+                                            </StackPanel>
+                                        </DockPanel>
+                                        <TextBlock Margin="0 0 0 8" FontSize="12" TextWrapping="Wrap"
+                                            Text="Captures the selected input while AMWin-RP runs. Both Apple Music and line-in are monitored; each source is sent through AMWin-RP's scrobblers. If Apple Music audio is routed into this input, duplicate scrobbles may occur. Discord can show only one activity, so the latest active source is displayed."/>
+                                        <TextBlock VerticalAlignment="Center" Text="Audio input device"/>
+                                        <ComboBox
+                                            x:Name="ComboBox_VinylInputDevice"
+                                            Margin="0 7 0 10"
+                                            SelectionChanged="ComboBox_VinylInputDevice_SelectionChanged"/>
+                                        <TextBlock VerticalAlignment="Center" Text="Python executable (Python with shazamio installed)"/>
+                                        <TextBox x:Name="VinylPythonExecutable" Margin="0 7 0 5"
+                                            Text="{Binding Source={x:Static properties:Settings.Default}, Path=VinylPythonExecutable, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"/>
+                                        <TextBlock x:Name="VinylPythonStatus" Margin="0 0 0 8" FontSize="12" TextWrapping="Wrap"
+                                            Text="Python and the ShazamIO package are required; see README for setup. No recognition API key is used."/>
+                                        <Button x:Name="SaveVinylPythonExecutable" Margin="0 7 0 0"
+                                            HorizontalAlignment="Right" Content="Save Python path"
+                                            Click="SaveVinylPythonExecutable_Click"/>
+                                    </StackPanel>
+                                </ui:Card>
                             </StackPanel>
                         </ScrollViewer>
                     </Border>
