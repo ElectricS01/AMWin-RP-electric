@@ -7,6 +7,7 @@ using NAudio.Wave;
 
 namespace AMWin_RichPresence {
     internal sealed record VinylInputDevice(string Name, int DeviceNumber);
+    internal sealed record VinylLineInStatus(string State, double CapturedSeconds);
 
     internal sealed class VinylLineInService : IDisposable {
         private const int SampleRate = 44100;
@@ -47,6 +48,32 @@ namespace AMWin_RichPresence {
         public event Action<AppleMusicInfo?>? PlaybackUpdated;
 
         public static string DefaultDeviceName => "System default input";
+
+        internal VinylLineInStatus GetStatus() {
+            lock (sync) {
+                var capturedSeconds = recognitionInProgress
+                    ? RecognitionClipSeconds
+                    : segmentStartedAt.HasValue
+                        ? Math.Min(
+                            recording.Count / (SampleRate * Channels * BitsPerSample / 8.0),
+                            RecognitionClipSeconds)
+                        : 0;
+
+                var state = disposed
+                    ? "Stopped"
+                    : recognitionInProgress
+                        ? "Recognizing captured clip"
+                        : segmentStartedAt.HasValue
+                            ? "Capturing recognition clip"
+                            : currentTrack != null
+                                ? pauseSent
+                                    ? $"Paused: {currentTrack.Artist} - {currentTrack.Title}"
+                                    : $"Playing: {currentTrack.Artist} - {currentTrack.Title}"
+                                : "Listening for line-in audio";
+
+                return new VinylLineInStatus(state, capturedSeconds);
+            }
+        }
 
         public static IReadOnlyList<VinylInputDevice> GetInputDevices() {
             var devices = new List<VinylInputDevice> {
@@ -159,7 +186,6 @@ namespace AMWin_RichPresence {
                 }
 
                 var key = $"{track.Artist.Trim()}|{track.Title.Trim()}";
-                AppleMusicInfo? info;
                 lock (sync) {
                     if (disposed
                         || !lastAudioAt.HasValue
@@ -180,20 +206,21 @@ namespace AMWin_RichPresence {
                             return;
                         }
                     }
-
-                    currentTrack = track;
-                    currentTrackKey = key;
-                    trackStartedAt = clipStartedAt;
-                    nextRecognitionAt = NextRecognitionTime(clipStartedAt, track.DurationSeconds, DateTime.UtcNow);
-                    trackStartPosition = 0;
-                    pauseSent = false;
-                    stopSent = false;
-                    currentArtworkUrl = null;
-                    info = BuildPlaybackInfo(paused: false);
                 }
 
-                logger?.Log($"[Vinyl] Recognized: {track.Artist} - {track.Title}");
-                NotifyPlayback(info);
+                if (string.IsNullOrWhiteSpace(track.Album)) {
+                    var metadataScraper = new AppleMusicWebScraper(
+                        track.Title,
+                        "",
+                        track.Artist,
+                        region,
+                        logger,
+                        lastFmApiKey);
+                    var album = await metadataScraper.GetAlbumName().ConfigureAwait(false);
+                    if (!string.IsNullOrWhiteSpace(album)) {
+                        track = track with { Album = album };
+                    }
+                }
 
                 var artworkUrl = await new AppleMusicWebScraper(
                     track.Title,
@@ -202,18 +229,31 @@ namespace AMWin_RichPresence {
                     region,
                     logger,
                     lastFmApiKey).GetAlbumArtUrl().ConfigureAwait(false);
-                if (!string.IsNullOrWhiteSpace(artworkUrl)) {
-                    lock (sync) {
-                        if (disposed || !string.Equals(currentTrackKey, key, StringComparison.OrdinalIgnoreCase)) {
-                            return;
-                        }
-                        currentArtworkUrl = artworkUrl;
-                        info = BuildPlaybackInfo(pauseSent);
+
+                AppleMusicInfo? info;
+                lock (sync) {
+                    if (disposed
+                        || !lastAudioAt.HasValue
+                        || DateTime.UtcNow - lastAudioAt.Value >= TimeSpan.FromSeconds(StopAfterSeconds)) {
+                        return;
                     }
 
-                    logger?.Log($"[Vinyl] Found fallback album artwork for {track.Artist} - {track.Title}");
-                    NotifyPlayback(info);
+                    currentTrack = track;
+                    currentTrackKey = key;
+                    trackStartedAt = clipStartedAt;
+                    nextRecognitionAt = NextRecognitionTime(clipStartedAt, track.DurationSeconds, DateTime.UtcNow);
+                    trackStartPosition = 0;
+                    pauseSent = false;
+                    stopSent = false;
+                    currentArtworkUrl = artworkUrl;
+                    info = BuildPlaybackInfo(paused: false);
                 }
+
+                logger?.Log($"[Vinyl] Recognized: {track.Artist} - {track.Title} ({track.Album ?? "Unknown album"})");
+                if (!string.IsNullOrWhiteSpace(artworkUrl)) {
+                    logger?.Log($"[Vinyl] Found fallback album artwork for {track.Artist} - {track.Title}");
+                }
+                NotifyPlayback(info);
             } catch (Exception ex) {
                 logger?.Log($"[Vinyl] Could not process an audio recognition result: {ex.Message}");
             } finally {

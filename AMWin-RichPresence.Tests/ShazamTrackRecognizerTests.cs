@@ -95,6 +95,65 @@ namespace AMWin_RichPresence.Tests {
         }
 
         [Fact]
+        public void ParseITunesAlbumName_UsesExactTrackAndArtistMatch() {
+            const string response = """
+                {
+                  "results": [
+                    {
+                      "trackName": "Speak Up",
+                      "artistName": "POP ETC",
+                      "collectionName": "Halfway Around the World"
+                    },
+                    {
+                      "trackName": "Speak Up",
+                      "artistName": "Other Artist",
+                      "collectionName": "Wrong Album"
+                    }
+                  ]
+                }
+                """;
+
+            Assert.Equal(
+                "Halfway Around the World",
+                AppleMusicWebScraper.ParseITunesAlbumName(response, "Speak Up", "POP ETC"));
+        }
+
+        [Fact]
+        public void ParseITunesAlbumName_DoesNotUseNonMatchingSearchResults() {
+            const string response = """
+                {
+                  "results": [
+                    {
+                      "trackName": "Speak Up",
+                      "artistName": "Other Artist",
+                      "collectionName": "Wrong Album"
+                    }
+                  ]
+                }
+                """;
+
+            Assert.Null(AppleMusicWebScraper.ParseITunesAlbumName(response, "Speak Up", "POP ETC"));
+        }
+
+        [Fact]
+        public void ParseITunesAlbumName_IgnoresMalformedResults() {
+            const string response = """
+                {
+                  "results": [
+                    null,
+                    {
+                      "trackName": 123,
+                      "artistName": "POP ETC",
+                      "collectionName": "Wrong Album"
+                    }
+                  ]
+                }
+                """;
+
+            Assert.Null(AppleMusicWebScraper.ParseITunesAlbumName(response, "Speak Up", "POP ETC"));
+        }
+
+        [Fact]
         public void PlaybackSourceSelector_KeepsBothActiveAndShowsLatestSourceUpdate() {
             var selector = new PlaybackSourceSelector();
             var apple = Track("Apple track", isPaused: false);

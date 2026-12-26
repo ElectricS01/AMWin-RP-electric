@@ -214,6 +214,18 @@ namespace AMWin_RichPresence {
             PublishPlaybackUpdate(info, PlaybackSource.Vinyl);
         }
 
+        internal VinylLineInStatus GetVinylLineInStatus() {
+            if (vinylLineInService != null) {
+                return vinylLineInService.GetStatus();
+            }
+
+            return new VinylLineInStatus(
+                AMWin_RichPresence.Properties.Settings.Default.VinylLineInEnabled
+                    ? "Not running"
+                    : "Off",
+                0);
+        }
+
         private void PublishPlaybackUpdate(AppleMusicInfo? info, PlaybackSource source) {
             lock (sourceDispatchLock) {
                 var sourceWebsiteScrobbler = source == PlaybackSource.Vinyl

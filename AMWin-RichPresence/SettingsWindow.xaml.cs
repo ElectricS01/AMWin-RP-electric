@@ -9,6 +9,7 @@ using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
+using System.Windows.Threading;
 using Wpf.Ui.Appearance;
 using Wpf.Ui.Controls;
 using Localisation = AMWin_RichPresence.Properties.Localisation;
@@ -23,6 +24,9 @@ namespace AMWin_RichPresence {
         private bool isLanguageSelectorInitialized;
         private bool isDiscordClientSelectorInitialized;
         private bool isVinylDeviceSelectorInitialized;
+        private readonly DispatcherTimer vinylStatusTimer = new() {
+            Interval = TimeSpan.FromMilliseconds(500)
+        };
 
         private bool amRegionValid {
             get { return Constants.ValidAppleMusicRegions.Contains(AppleMusicRegion.Text.ToLower()); }
@@ -35,6 +39,8 @@ namespace AMWin_RichPresence {
             InitializeLanguageSelector();
             InitializeDiscordClientSelector();
             InitializeVinylInputDevices();
+            vinylStatusTimer.Tick += (_, _) => UpdateVinylRecognitionStatus();
+            Closed += (_, _) => vinylStatusTimer.Stop();
 
             string imagePath = IsDarkMode()
                 ? "/Resources/GitHub_Invertocat_White.png"
@@ -49,6 +55,15 @@ namespace AMWin_RichPresence {
                     Localisation.Settings_Scrobbling_LastFM_ConnectedAs,
                     Properties.Settings.Default.LastfmUsername);
             UpdateVinylPythonStatus();
+            UpdateVinylRecognitionStatus();
+            vinylStatusTimer.Start();
+        }
+
+        private void UpdateVinylRecognitionStatus() {
+            var status = ((App)Application.Current).GetVinylLineInStatus();
+            VinylCurrentStatus.Text = $"Status: {status.State}";
+            VinylClipProgress.Text =
+                $"Recognition clip: {status.CapturedSeconds:0.0} / {VinylLineInService.RecognitionClipSeconds:0.0} seconds";
         }
 
         private void SettingsWindow_PreviewKeyDown(object sender, KeyEventArgs e) {

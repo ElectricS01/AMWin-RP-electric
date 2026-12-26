@@ -438,6 +438,10 @@
                                         </DockPanel>
                                         <TextBlock Margin="0 0 0 8" FontSize="12" TextWrapping="Wrap"
                                             Text="Captures the selected input while AMWin-RP runs. Both Apple Music and line-in are monitored; each source is sent through AMWin-RP's scrobblers. If Apple Music audio is routed into this input, duplicate scrobbles may occur. Discord can show only one activity, so the latest active source is displayed."/>
+                                        <TextBlock x:Name="VinylCurrentStatus" Margin="0 0 0 4" FontSize="12"
+                                            Text="Status: Off" TextWrapping="Wrap"/>
+                                        <TextBlock x:Name="VinylClipProgress" Margin="0 0 0 8" FontSize="12"
+                                            Text="Recognition clip: 0.0 / 12.0 seconds"/>
                                         <TextBlock VerticalAlignment="Center" Text="Audio input device"/>
                                         <ComboBox
                                             x:Name="ComboBox_VinylInputDevice"

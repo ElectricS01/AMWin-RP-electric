@@ -312,6 +312,51 @@ namespace AMWin_RichPresence {
         // Get album artwork image
         // -----------------------------------------------
         // Supported APIs: Last.FM, Apple Music web search, iTunes Search API
+        public async Task<string?> GetAlbumName() {
+            try {
+                var searchTerm = Uri.EscapeDataString($"{songName} {songArtist}");
+                var url = $"https://itunes.apple.com/search?term={searchTerm}&entity=song&limit=10";
+                var response = await Constants.HttpClient.GetStringAsync(url);
+                var album = ParseITunesAlbumName(response, songName, songArtist);
+                if (album == null) {
+                    logger?.Log("[GetAlbumName] No exact iTunes track match returned an album");
+                }
+                return album;
+            } catch (Exception ex) {
+                logger?.Log($"[GetAlbumName] An exception occurred: {ex}");
+                return null;
+            }
+        }
+
+        internal static string? ParseITunesAlbumName(string response, string songName, string songArtist) {
+            using var json = JsonDocument.Parse(response);
+            if (!json.RootElement.TryGetProperty("results", out var results)
+                || results.ValueKind != JsonValueKind.Array) {
+                return null;
+            }
+
+            foreach (var result in results.EnumerateArray()) {
+                if (result.ValueKind != JsonValueKind.Object
+                    || !result.TryGetProperty("trackName", out var trackName)
+                    || trackName.ValueKind != JsonValueKind.String
+                    || !result.TryGetProperty("artistName", out var artistName)
+                    || artistName.ValueKind != JsonValueKind.String
+                    || !string.Equals(trackName.GetString()?.Trim(), songName.Trim(), StringComparison.OrdinalIgnoreCase)
+                    || !string.Equals(artistName.GetString()?.Trim(), songArtist.Trim(), StringComparison.OrdinalIgnoreCase)
+                    || !result.TryGetProperty("collectionName", out var collectionName)
+                    || collectionName.ValueKind != JsonValueKind.String) {
+                    continue;
+                }
+
+                var album = collectionName.GetString()?.Trim();
+                if (!string.IsNullOrWhiteSpace(album)) {
+                    return album;
+                }
+            }
+
+            return null;
+        }
+
         public async Task<string?> GetAlbumArtUrl() {
             try {
                 var lastFmImg = (lastFmApiKey == null || lastFmApiKey == "") ? null : await GetAlbumArtUrlLastFm();
