@@ -160,7 +160,10 @@ namespace AMWin_RichPresence {
 
             // start personal website scrobbler
             websiteScrobblerClient = new AppleMusicWebsiteScrobbler(region: amRegion, logger: logger);
-            vinylWebsiteScrobblerClient = new AppleMusicWebsiteScrobbler(region: amRegion, logger: logger);
+            vinylWebsiteScrobblerClient = new AppleMusicWebsiteScrobbler(
+                region: amRegion,
+                logger: logger,
+                sourceService: "Vinyl");
             if (AMWin_RichPresence.Properties.Settings.Default.WebsiteScrobbleEnable) {
                 _ = websiteScrobblerClient.init(websiteCredentials);
                 _ = vinylWebsiteScrobblerClient.init(websiteCredentials);

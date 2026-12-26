@@ -386,8 +386,14 @@ namespace AMWin_RichPresence {
         private bool artworkLoaded;
         private bool artworkUrlInitialized;
         private DateTime lastProgressSentAt = DateTime.MinValue;
+        private readonly string? sourceService;
 
-        public AppleMusicWebsiteScrobbler(string region, Logger? logger = null) : base("Website", region, logger) { }
+        public AppleMusicWebsiteScrobbler(
+            string region,
+            Logger? logger = null,
+            string? sourceService = null) : base("Website", region, logger) {
+            this.sourceService = sourceService;
+        }
 
         public async override Task<bool> init(WebsiteCredentials credentials) {
             apiRoot = null;
@@ -466,7 +472,15 @@ namespace AMWin_RichPresence {
                 return;
             }
 
-            await SendEventAsync("scrobble", artist, album, song, durationSeconds, positionSeconds, await GetArtworkBase64Async());
+            await SendEventAsync(
+                "scrobble",
+                artist,
+                album,
+                song,
+                durationSeconds,
+                positionSeconds,
+                await GetArtworkBase64Async(),
+                sourceService);
             lastWebsiteEvent = "scrobble";
         }
 
@@ -600,25 +614,21 @@ namespace AMWin_RichPresence {
             string song,
             int durationSeconds = 0,
             int positionSeconds = 0,
-            string? artworkBase64 = null) {
+            string? artworkBase64 = null,
+            string? eventSourceService = null) {
             if (apiRoot == null || string.IsNullOrEmpty(sessionToken)) {
                 throw new InvalidOperationException("Website scrobbler is not authenticated");
             }
 
-            var payload = new Dictionary<string, object> {
-                ["event"] = eventName
-            };
-            if (eventName != "stopped" || !string.IsNullOrEmpty(song)) {
-                payload["album"] = album;
-                payload["artist"] = artist;
-                payload["track"] = song;
-                payload["duration_seconds"] = durationSeconds;
-                payload["position_seconds"] = positionSeconds;
-                if (!string.IsNullOrEmpty(artworkBase64)) {
-                    payload["artwork_mime_type"] = "image/jpeg";
-                    payload["artwork_base64"] = artworkBase64;
-                }
-            }
+            var payload = BuildEventPayload(
+                eventName,
+                artist,
+                album,
+                song,
+                durationSeconds,
+                positionSeconds,
+                artworkBase64,
+                eventSourceService);
 
             using var request = CreateRequest(HttpMethod.Post, "api/scrobble");
             request.Content = JsonContent.Create(payload);
@@ -646,6 +656,37 @@ namespace AMWin_RichPresence {
                     ? $"[Website scrobbler] {eventName} accepted with artwork ({((string)artwork).Length} base64 characters)"
                     : $"[Website scrobbler] {eventName} accepted without artwork");
             }
+        }
+
+        internal static Dictionary<string, object> BuildEventPayload(
+            string eventName,
+            string artist,
+            string album,
+            string song,
+            int durationSeconds = 0,
+            int positionSeconds = 0,
+            string? artworkBase64 = null,
+            string? eventSourceService = null) {
+            var payload = new Dictionary<string, object> {
+                ["event"] = eventName
+            };
+            if (eventName != "stopped" || !string.IsNullOrEmpty(song)) {
+                payload["album"] = album;
+                payload["artist"] = artist;
+                payload["track"] = song;
+                payload["duration_seconds"] = durationSeconds;
+                payload["position_seconds"] = positionSeconds;
+                if (!string.IsNullOrEmpty(artworkBase64)) {
+                    payload["artwork_mime_type"] = "image/jpeg";
+                    payload["artwork_base64"] = artworkBase64;
+                }
+            }
+
+            if (eventName == "scrobble" && !string.IsNullOrWhiteSpace(eventSourceService)) {
+                payload["service"] = eventSourceService;
+            }
+
+            return payload;
         }
 
         private async Task<string?> GetArtworkBase64Async() {

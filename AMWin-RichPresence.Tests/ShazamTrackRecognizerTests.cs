@@ -81,6 +81,20 @@ namespace AMWin_RichPresence.Tests {
         }
 
         [Fact]
+        public void WebsiteScrobblePayload_IncludesVinylServiceOnlyForVinylScrobbles() {
+            var vinylScrobble = AppleMusicWebsiteScrobbler.BuildEventPayload(
+                "scrobble", "Artist", "Album", "Track", eventSourceService: "Vinyl");
+            var appleScrobble = AppleMusicWebsiteScrobbler.BuildEventPayload(
+                "scrobble", "Artist", "Album", "Track");
+            var vinylNowPlaying = AppleMusicWebsiteScrobbler.BuildEventPayload(
+                "now_playing", "Artist", "Album", "Track", eventSourceService: "Vinyl");
+
+            Assert.Equal("Vinyl", vinylScrobble["service"]);
+            Assert.False(appleScrobble.ContainsKey("service"));
+            Assert.False(vinylNowPlaying.ContainsKey("service"));
+        }
+
+        [Fact]
         public void PlaybackSourceSelector_KeepsBothActiveAndShowsLatestSourceUpdate() {
             var selector = new PlaybackSourceSelector();
             var apple = Track("Apple track", isPaused: false);
